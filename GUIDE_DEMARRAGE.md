@@ -19,6 +19,10 @@ Coche au fur et à mesure. Durée estimée : 1 h à 1 h 30 pour un site en ligne
   fonctions que le site appelle, chacune vérifie l'identité et le rôle (prouvé par les tests).
 
 - Étape 5 : compte Super Admin `markenleysaintvilsaint35@gmail.com` confirmé et promu (15/12/2026).
+- Étape 9 : site publié sur **https://matias-png509.github.io/Trading-Robot-True/** (GitHub Pages, dépôt
+  `Matias-png509/Trading-Robot-True`). Clé Supabase dans les variables du dépôt, jamais dans le code.
+  *Site URL* et *Redirect URLs* Supabase réglées sur cette adresse (+ adresses locales conservées).
+- Sécurité : `.env` retiré de GitHub (historique réécrit) ; secret `MKM_WEBHOOK_SECRET` régénéré, l'ancien est refusé.
 
 **Prochaine étape pour toi : l'étape 6** (taux réels, frais, moyens de dépôt dans Administration).
 
