@@ -145,7 +145,7 @@ par `tools/build-config.sh` à partir de deux variables secrètes. Valeurs : *Su
 
 ### Option B — GitHub Pages (le dépôt doit être **public** sur le plan gratuit)
 - [ ] *Settings > General > Change visibility* → Public (aucun secret dans le dépôt).
-- [ ] *Settings > Secrets and variables > Actions > New repository secret* : `SUPABASE_URL` et `SUPABASE_ANON_KEY`.
+- [ ] *Settings > Secrets and variables > Actions* : `SUPABASE_URL` et `SUPABASE_ANON_KEY` en *secrets* ou en *variables* (onglet Variables).
 - [ ] *Settings > Pages > Source* : **GitHub Actions**. Chaque envoi sur `main` publie le site (onglet *Actions*).
 - [ ] Adresse : `https://matias-png509.github.io/Trading-Robot-True/`.
 

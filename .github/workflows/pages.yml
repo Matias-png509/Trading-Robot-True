@@ -1,5 +1,5 @@
 # Publication sur GitHub Pages à chaque envoi sur main.
-# La clé Supabase vient des secrets du dépôt (Settings > Secrets and variables > Actions) :
+# La clé Supabase vient des secrets OU des variables du dépôt (Settings > Secrets and variables > Actions) :
 # SUPABASE_URL et SUPABASE_ANON_KEY. Elle n'est jamais écrite dans le code.
 # Pages > Source doit être réglé sur « GitHub Actions ».
 name: Publier sur GitHub Pages
@@ -27,10 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Générer assets/config.js depuis les secrets
+      - name: Générer assets/config.js depuis les secrets / variables du dépôt
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
         run: sh tools/build-config.sh
 
       - name: Préparer le site (pages publiques uniquement)
