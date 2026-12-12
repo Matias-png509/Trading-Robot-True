@@ -47,6 +47,8 @@
 
       <form id="view-reset" class="hidden">
         <h2>Nouveau mot de passe</h2>
+        <!-- Email caché : permet aux gestionnaires de mots de passe d'associer le nouveau mot de passe au bon compte -->
+        <input id="rs-email" type="email" autocomplete="username" hidden readonly>
         <label for="rs-pass">Nouveau mot de passe (8 caractères minimum)</label>
         <input id="rs-pass" type="password" minlength="8" required autocomplete="new-password">
         <p><button type="submit">Enregistrer</button></p>
@@ -72,7 +74,9 @@
     initPublicPage();
 
     let recovering = false;
-    sb.auth.onAuthStateChange(event => { if (event === 'PASSWORD_RECOVERY') { recovering = true; show('reset'); } });
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') { recovering = true; $('#rs-email').value = session?.user?.email || ''; show('reset'); }
+    });
 
     async function goHome() {
       const { data: { session } } = await sb.auth.getSession();
