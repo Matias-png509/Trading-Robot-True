@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Connexion</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main class="auth">
+    <div class="auth-title"><h1>Bienvenue</h1><div class="muted">Connectez-vous à votre espace MKM FINANCE</div></div>
+    <div class="card">
+      <div class="tabs" id="tabs">
+        <button data-view="login" class="active">Connexion</button>
+        <button data-view="signup">Créer un compte</button>
+      </div>
+
+      <form id="view-login">
+        <label for="li-email">Email</label><input id="li-email" type="email" required autocomplete="email">
+        <label for="li-pass">Mot de passe</label><input id="li-pass" type="password" required autocomplete="current-password">
+        <p class="actions" style="justify-content:space-between">
+          <button type="submit">Se connecter</button>
+          <a href="#" id="go-forgot">Mot de passe oublié ?</a>
+        </p>
+      </form>
+
+      <form id="view-signup" class="hidden">
+        <label for="su-name">Nom complet</label><input id="su-name" required autocomplete="name">
+        <label for="su-phone">Téléphone</label><input id="su-phone" type="tel" autocomplete="tel">
+        <label for="su-email">Email</label><input id="su-email" type="email" required autocomplete="email">
+        <label for="su-pass">Mot de passe (8 caractères minimum)</label>
+        <input id="su-pass" type="password" minlength="8" required autocomplete="new-password">
+        <div class="hint">Au moins 8 caractères, avec des lettres et des chiffres.</div>
+        <label class="check" style="align-items:flex-start;margin-top:14px"><input type="checkbox" id="su-terms" required style="margin-top:4px">
+          <span>J'accepte les <a href="conditions.html" target="_blank" rel="noopener">conditions d'utilisation</a>
+          et la <a href="confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</span></label>
+        <p><button type="submit">Créer mon compte</button></p>
+      </form>
+
+      <form id="view-forgot" class="hidden">
+        <p class="muted">Saisissez votre email : vous recevrez un lien pour choisir un nouveau mot de passe.</p>
+        <label for="fg-email">Email</label><input id="fg-email" type="email" required autocomplete="email">
+        <p class="actions"><button type="submit">Envoyer le lien</button><a href="#" data-back>Retour</a></p>
+      </form>
+
+      <form id="view-reset" class="hidden">
+        <h2>Nouveau mot de passe</h2>
+        <label for="rs-pass">Nouveau mot de passe (8 caractères minimum)</label>
+        <input id="rs-pass" type="password" minlength="8" required autocomplete="new-password">
+        <p><button type="submit">Enregistrer</button></p>
+      </form>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    function show(view) {
+      ['login', 'signup', 'forgot', 'reset'].forEach(v => $('#view-' + v).classList.toggle('hidden', v !== view));
+      $('#tabs').classList.toggle('hidden', view === 'forgot' || view === 'reset');
+      $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    }
+    $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.view));
+    $('#go-forgot').onclick = e => { e.preventDefault(); show('forgot'); };
+    $('[data-back]').onclick = e => { e.preventDefault(); show('login'); };
+    if (location.hash === '#signup') show('signup');
+    // Liens « Connexion » / « Créer un compte » de la barre quand on est déjà sur cette page
+    window.addEventListener('hashchange', () => show(location.hash === '#signup' ? 'signup' : 'login'));
+    initPublicPage();
+
+    let recovering = false;
+    sb.auth.onAuthStateChange(event => { if (event === 'PASSWORD_RECOVERY') { recovering = true; show('reset'); } });
+
+    async function goHome() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session || recovering) return;
+      const { data } = await sb.from('profiles').select('role').eq('id', session.user.id).single();
+      location.replace(['super_admin', 'admin'].includes(data?.role) ? 'admin.html' : 'dashboard.html');
+    }
+
+    function busy(form, on) { $('button[type=submit]', form).disabled = on; }
+
+    $('#view-login').onsubmit = async e => {
+      e.preventDefault(); busy(e.target, true);
+      const { error } = await sb.auth.signInWithPassword({ email: $('#li-email').value.trim(), password: $('#li-pass').value });
+      busy(e.target, false);
+      if (error) return toast('Email ou mot de passe incorrect', true);
+      goHome();
+    };
+
+    $('#view-signup').onsubmit = async e => {
+      e.preventDefault(); busy(e.target, true);
+      const { data, error } = await sb.auth.signUp({
+        email: $('#su-email').value.trim(), password: $('#su-pass').value,
+        options: { data: { full_name: $('#su-name').value.trim(), phone: $('#su-phone').value.trim() },
+                   emailRedirectTo: location.origin + location.pathname },
+      });
+      busy(e.target, false);
+      if (error) return toast(error.message, true);
+      if (!data.session) { toast('Compte créé. Confirmez votre email puis connectez-vous.'); show('login'); return; }
+      goHome();
+    };
+
+    $('#view-forgot').onsubmit = async e => {
+      e.preventDefault(); busy(e.target, true);
+      const { error } = await sb.auth.resetPasswordForEmail($('#fg-email').value.trim(), { redirectTo: location.origin + location.pathname });
+      busy(e.target, false);
+      if (error) return toast(error.message, true);
+      toast('Si ce compte existe, un email vient d\'être envoyé.'); show('login');
+    };
+
+    $('#view-reset').onsubmit = async e => {
+      e.preventDefault(); busy(e.target, true);
+      const { error } = await sb.auth.updateUser({ password: $('#rs-pass').value });
+      busy(e.target, false);
+      if (error) return toast(error.message, true);
+      recovering = false; toast('Mot de passe modifié'); goHome();
+    };
+
+    setTimeout(goHome, 300);   // laisse le temps à l'événement PASSWORD_RECOVERY d'arriver
+  </script>
+</body>
+</html>

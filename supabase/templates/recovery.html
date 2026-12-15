@@ -1,0 +1,13 @@
+<!-- Supabase > Authentication > Email Templates > "Reset Password"
+     Sujet : Réinitialisation de votre mot de passe MKM FINANCE -->
+<div style="background:#0c0d10;padding:32px 16px;font-family:Arial,Helvetica,sans-serif">
+  <div style="max-width:520px;margin:0 auto;background:#17181e;border:1px solid #2a2c35;border-radius:14px;padding:28px;color:#f4f4f5">
+    <div style="font-size:20px;font-weight:800;letter-spacing:1px">MKM <span style="color:#d4af37">FINANCE</span></div>
+    <h2 style="margin:22px 0 8px;font-size:18px">Nouveau mot de passe</h2>
+    <p style="color:#c9cad1;line-height:1.6">Une demande de réinitialisation a été faite pour le compte {{ .Email }}.</p>
+    <p style="margin:26px 0">
+      <a href="{{ .ConfirmationURL }}" style="background:#d4af37;color:#111;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px;display:inline-block">Choisir un nouveau mot de passe</a>
+    </p>
+    <p style="color:#9a9ca7;font-size:13px;line-height:1.6">Ce lien est valable pour une durée limitée. Si vous n'avez rien demandé, ignorez cet email : votre mot de passe reste inchangé.</p>
+  </div>
+</div>

@@ -1,0 +1,4 @@
+# Scripts exécutés sur les serveurs Linux de GitHub / Netlify : fins de ligne Unix obligatoires
+*.sh text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf

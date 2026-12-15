@@ -1,0 +1,8 @@
+# Configuration Supabase CLI (minimale) — les options absentes gardent leur valeur par défaut.
+# Utilisée par : supabase link / db push / functions deploy.
+project_id = "mkm-finance"
+
+# Les fournisseurs n'envoient pas de jeton Supabase : la sécurité du webhook
+# repose sur la vérification de signature faite dans la fonction elle-même.
+[functions.process-provider-webhook]
+verify_jwt = false

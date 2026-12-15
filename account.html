@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Mon compte</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <section class="card account-hero">
+      <span class="avatar xl" id="hero-avatar"></span>
+      <div class="who">
+        <h1 id="acc-name">Mon compte</h1>
+        <div class="muted" id="acc-email"></div>
+        <div class="meta" id="acc-meta"></div>
+      </div>
+      <button class="ghost" id="logout-btn" type="button"></button>
+    </section>
+
+    <div class="grid" id="acc-stats"></div>
+
+    <div class="grid-2">
+      <form class="card" id="profile-form">
+        <h2>Informations personnelles</h2>
+        <label for="name">Nom complet</label><input id="name" required autocomplete="name">
+        <label for="phone">Téléphone</label><input id="phone" type="tel" autocomplete="tel">
+        <label for="email">Email</label><input id="email" type="email" disabled>
+        <div class="hint">Pour changer d'email, contactez MKM FINANCE.</div>
+        <p><button type="submit">Enregistrer</button></p>
+      </form>
+
+      <form class="card" id="pass-form">
+        <h2>Sécurité</h2>
+        <label for="pass">Nouveau mot de passe (8 caractères minimum, lettres et chiffres)</label>
+        <input id="pass" type="password" minlength="8" required autocomplete="new-password">
+        <label for="pass2">Confirmer le mot de passe</label>
+        <input id="pass2" type="password" minlength="8" required autocomplete="new-password">
+        <p><button type="submit">Changer le mot de passe</button></p>
+        <p class="hint">MKM FINANCE ne vous demandera jamais votre mot de passe, ni ceux de vos comptes Wise, Meru ou broker.</p>
+      </form>
+    </div>
+
+    <section class="card">
+      <h2>Accès rapide</h2>
+      <div class="shortcuts" id="shortcuts"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    (async () => {
+      const { profile: p, isStaff } = await initPage();
+
+      $('#hero-avatar').innerHTML = icon('user', 44);
+      $('#acc-name').textContent = p.full_name || 'Mon compte';
+      $('#acc-email').textContent = p.email;
+      $('#acc-meta').innerHTML = `<span class="badge s-PROCESSING">${esc(ROLES[p.role])}</span>
+        <span class="badge ${p.account_status === 'active' ? 'on' : 'off'}">${p.account_status === 'active' ? 'Compte actif' : 'Suspendu'}</span>
+        <span class="badge">Membre depuis le ${new Date(p.created_at).toLocaleDateString('fr-FR')}</span>`;
+      $('#logout-btn').innerHTML = icon('logout', 16) + ' Déconnexion';
+      $('#logout-btn').onclick = logout;
+      $('#name').value = p.full_name || '';
+      $('#phone').value = p.phone || '';
+      $('#email').value = p.email || '';
+
+      const shortcuts = [
+        ['new.html', 'plus', 'Nouvelle opération'], ['history.html', 'clock', 'Mon historique'],
+        ['dashboard.html', 'grid', 'Tableau de bord'],
+      ];
+      if (isStaff) shortcuts.push(['admin.html', 'shield', 'Administration']);
+      $('#shortcuts').innerHTML = shortcuts.map(([h, i, l]) => `<a class="shortcut" href="${h}">${icon(i, 20)}<span>${l}</span></a>`).join('');
+
+      try {
+        const txs = await query(sb.from('transactions').select('status').eq('user_id', p.id));
+        const n = (...s) => txs.filter(t => s.includes(t.status)).length;
+        $('#acc-stats').innerHTML = [
+          ['Demandes au total', txs.length, 'gold'], ['En cours', n(...OPEN_STATUSES), ''],
+          ['Terminées', n('COMPLETED'), ''], ['Refusées / échouées', n('REJECTED', 'FAILED'), ''],
+        ].map(([l, v, c]) => `<div class="stat ${c}"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
+      } catch (e) { toast(e.message, true); }
+
+      $('#profile-form').onsubmit = async e => {
+        e.preventDefault();
+        const full_name = $('#name').value.trim(), phone = $('#phone').value.trim();
+        const { error } = await sb.from('profiles').update({ full_name, phone }).eq('id', p.id);
+        if (error) return toast(error.message, true);
+        $('#acc-name').textContent = full_name || 'Mon compte';
+        $$('.account-name, .account-head b').forEach(el => (el.textContent = full_name || p.email));
+        toast('Informations enregistrées');
+      };
+      $('#pass-form').onsubmit = async e => {
+        e.preventDefault();
+        if ($('#pass').value !== $('#pass2').value) return toast('Les mots de passe ne correspondent pas', true);
+        const { error } = await sb.auth.updateUser({ password: $('#pass').value });
+        if (error) return toast(error.message, true);
+        e.target.reset();
+        toast('Mot de passe modifié');
+      };
+    })();
+  </script>
+</body>
+</html>

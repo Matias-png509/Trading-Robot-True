@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Page introuvable</title>
+  <meta name="robots" content="noindex">
+  <script>
+    // Racine du site : "/" (Netlify, domaine propre) ou "/<dépôt>/" (GitHub Pages de projet).
+    // La page 404 peut s'afficher à n'importe quelle profondeur : on fixe donc la base des liens.
+    (function () {
+      var seg = location.pathname.split('/')[1];
+      var base = location.hostname.endsWith('github.io') && seg ? '/' + seg + '/' : '/';
+      document.write('<base href="' + base + '">');
+    })();
+  </script>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main class="auth" style="text-align:center;margin-top:12vh">
+    <a class="logo" href="index.html" style="justify-content:center;margin-bottom:24px"><span class="mark">MKM</span><span class="logo-text">MKM <span>FINANCE</span></span></a>
+    <div class="card">
+      <div style="font-size:56px;font-weight:800;color:var(--gold);line-height:1">404</div>
+      <h1 style="font-size:22px;margin-top:12px">Page introuvable</h1>
+      <p class="muted">L'adresse demandée n'existe pas ou a été déplacée.</p>
+      <div class="actions" style="justify-content:center;margin-top:18px">
+        <a class="btn" href="index.html">Accueil</a>
+        <a class="btn ghost" href="dashboard.html">Mon espace</a>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

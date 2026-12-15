@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Administration</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <div class="page-head">
+      <div><h1>Administration</h1><div class="muted" id="updated"></div></div>
+      <div class="actions"><button class="ghost sm" id="refresh">Actualiser</button><a class="btn sm" href="new.html">+ Opération pour moi</a></div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="dashboard">Tableau de bord</button>
+      <button data-tab="transactions">Transactions</button>
+      <button data-tab="users">Utilisateurs</button>
+      <button data-tab="services">Services</button>
+      <button data-tab="fees">Frais</button>
+      <button data-tab="settings">Paramètres</button>
+    </div>
+
+    <!-- Tableau de bord -->
+    <section class="tab" id="tab-dashboard">
+      <div class="grid" id="kpis"></div>
+      <div id="alerts"></div>
+      <div class="grid-2">
+        <div class="card"><h2>Volume terminé par devise</h2><div class="table-wrap"><table>
+          <thead><tr><th>Devise</th><th>Volume</th><th>≈ HTG*</th><th>Frais MKM</th><th>Coûts externes</th></tr></thead>
+          <tbody id="by-currency"></tbody></table></div>
+          <p class="hint">* Converti au taux horodaté enregistré sur chaque demande.</p></div>
+        <div class="card"><h2>Volume terminé par service</h2><div class="table-wrap"><table>
+          <thead><tr><th>Service</th><th>Opérations</th><th>≈ HTG*</th></tr></thead>
+          <tbody id="by-service"></tbody></table></div></div>
+      </div>
+    </section>
+
+    <!-- Transactions -->
+    <section class="tab card hidden" id="tab-transactions">
+      <div class="row" style="margin-bottom:12px">
+        <input id="t-search" placeholder="Référence, nom ou email..." aria-label="Recherche">
+        <select id="t-status" aria-label="Statut"><option value="">Tous les statuts</option><option value="OPEN">En cours (toutes)</option></select>
+        <select id="t-type" aria-label="Type"><option value="">Tous les types</option></select>
+        <select id="t-service" aria-label="Service"><option value="">Tous les services</option></select>
+        <select id="t-currency" aria-label="Devise"><option value="">Toutes les devises</option></select>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Référence</th><th>Client</th><th>Opération</th><th>Montant</th><th>Frais</th><th>Mode</th><th>Statut / délai</th><th>Date</th></tr></thead>
+        <tbody id="t-rows"></tbody>
+      </table></div>
+    </section>
+
+    <!-- Utilisateurs -->
+    <section class="tab card hidden" id="tab-users">
+      <input id="u-search" placeholder="Rechercher par nom, email, téléphone..." style="margin-bottom:12px" aria-label="Recherche">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Utilisateur</th><th>Inscrit le</th><th>Demandes</th><th>Rôle</th><th>Statut</th><th></th></tr></thead>
+        <tbody id="u-rows"></tbody>
+      </table></div>
+    </section>
+
+    <!-- Services -->
+    <section class="tab hidden" id="tab-services">
+      <div class="card">
+        <div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Services</h2><button class="sm super" id="add-service">+ Service</button></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Service</th><th>Opérations</th><th>Devises</th><th>Mode</th><th>Min / Max (USD)</th><th>État</th><th></th></tr></thead>
+          <tbody id="s-rows"></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Moyens de dépôt</h2><button class="sm super" id="add-method">+ Moyen</button></div>
+        <p class="hint">Instructions affichées au client lors d'un dépôt (compte de réception, adresse testnet MKM...). Jamais de secret ni de clé privée.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Service</th><th>Nom</th><th>Devise</th><th>Instructions</th><th>État</th><th></th></tr></thead>
+          <tbody id="m-rows"></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Réseaux crypto</h2><button class="sm super" id="add-network">+ Réseau</button></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Actif</th><th>Réseau</th><th>Contrat</th><th>Confirmations</th><th>Environnement</th><th>État</th><th></th></tr></thead>
+          <tbody id="n-rows"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- Frais -->
+    <section class="tab card hidden" id="tab-fees">
+      <div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Règles de frais</h2><button class="sm super" id="add-fee">+ Règle</button></div>
+      <p class="hint">La règle la plus précise s'applique : service + type, puis service, puis type, puis règle globale.
+        Le Super Admin ne paie jamais de frais MKM (appliqué côté serveur). Les frais externes restent affichés.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Service</th><th>Opération</th><th>%</th><th>Fixe</th><th>Externe</th><th>Devise</th><th>État</th><th></th></tr></thead>
+        <tbody id="f-rows"></tbody></table></div>
+    </section>
+
+    <!-- Paramètres -->
+    <section class="tab hidden" id="tab-settings">
+      <form class="card" id="settings-form">
+        <h2>Règles générales</h2>
+        <div class="row">
+          <div><label for="st-min">Montant minimum (USD ou équivalent)</label><input id="st-min" type="number" step="any" min="0" required></div>
+          <div><label for="st-hours">Délai cible (heures)</label><input id="st-hours" type="number" step="1" min="1" required></div>
+          <div><label for="st-alert">Alerte avant l'échéance (minutes)</label><input id="st-alert" type="number" step="1" min="0" required></div>
+        </div>
+        <label class="check"><input type="checkbox" id="st-absorb"> MKM prend en charge les frais externes du Super Admin (enregistrés comme coût de la plateforme)</label>
+        <h2 style="margin-top:20px">Taux de change (HTG pour 1 unité)</h2>
+        <p class="hint" id="rates-at"></p>
+        <div class="row" id="rates"></div>
+        <div class="actions" style="margin-top:12px">
+          <input id="new-cur" placeholder="Nouvelle devise (ex : CAD)" style="max-width:220px" aria-label="Nouvelle devise">
+          <button type="button" class="ghost sm" id="add-cur">Ajouter</button>
+        </div>
+        <p><button type="submit" class="super">Enregistrer les paramètres</button></p>
+      </form>
+      <div class="card">
+        <h2>Journal administratif</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Auteur</th><th>Action</th><th>Détail</th></tr></thead>
+          <tbody id="journal"></tbody></table></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script src="assets/admin.js"></script>
+</body>
+</html>

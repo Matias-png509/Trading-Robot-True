@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Détail de l'opération</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <div class="page-head">
+      <div><a href="#" id="back">← Retour</a><h1 class="mono" id="ref" style="margin-top:6px">…</h1><div id="head-status"></div></div>
+      <div class="actions" id="client-actions"></div>
+    </div>
+    <div id="created" class="notice hidden">Votre demande a bien été enregistrée. Vous pouvez suivre son traitement ici en temps réel.</div>
+
+    <section class="card">
+      <div class="steps" id="steps"></div>
+      <dl class="details" id="details"></dl>
+    </section>
+
+    <!-- Panneau Admin -->
+    <section class="card hidden" id="admin-panel">
+      <h2>Traitement Admin</h2>
+      <div class="row">
+        <div><label for="a-note">Note / motif (obligatoire pour refuser, échouer ou expirer)</label><textarea id="a-note" rows="2"></textarea></div>
+        <div><label for="a-ref">Référence externe (fournisseur, virement, hash blockchain)</label><input id="a-ref" class="mono"></div>
+      </div>
+      <label for="a-proof">Preuve de confirmation (image ou PDF)</label>
+      <div class="actions"><input id="a-proof" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style="max-width:340px"><button class="ghost sm" id="a-upload">Ajouter la preuve</button></div>
+      <p class="hint">« Terminer » exige une référence externe ou une preuve de confirmation.</p>
+      <div class="actions" id="admin-actions" style="margin-top:12px"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>Justificatifs</h2>
+        <div id="proofs"></div>
+        <div id="proof-upload" class="hidden" style="margin-top:12px">
+          <label for="c-proof">Ajouter une preuve de paiement</label>
+          <div class="actions"><input id="c-proof" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style="max-width:340px"><button class="sm" id="c-upload">Envoyer</button></div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Chronologie</h2>
+        <ul class="timeline" id="logs"></ul>
+      </section>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    const id = param('id');
+    let ctx, tx;
+
+    const LOG_LABELS = {
+      created: 'Demande créée', 'client.cancel': 'Annulée par le client', 'admin.status': 'Statut mis à jour',
+      'admin.note': 'Note ajoutée', 'provider.status': 'Mise à jour du fournisseur', 'proof.payment': 'Preuve de paiement ajoutée',
+      'proof.confirmation': 'Preuve de confirmation ajoutée', 'deadline.near': 'Échéance proche', 'deadline.overdue': 'Délai de 12 h dépassé',
+    };
+    const NEXT = {   // actions Admin possibles selon le statut (vérifiées aussi côté serveur)
+      PENDING: [['UNDER_REVIEW', 'Mettre en vérification', 'ghost'], ['PROCESSING', 'Mettre en traitement', ''], ['REJECTED', 'Refuser', 'danger'], ['EXPIRED', 'Expirer', 'ghost']],
+      UNDER_REVIEW: [['PROCESSING', 'Mettre en traitement', ''], ['REJECTED', 'Refuser', 'danger'], ['EXPIRED', 'Expirer', 'ghost']],
+      PROCESSING: [['COMPLETED', 'Terminer (confirmé)', 'success'], ['FAILED', 'Échec', 'danger']],
+    };
+
+    function steps(status) {
+      const order = ['PENDING', 'UNDER_REVIEW', 'PROCESSING', 'COMPLETED'];
+      const labels = ['Demande créée', 'Vérification', 'Traitement', 'Confirmation', 'Clôture'];
+      const failed = ['REJECTED', 'FAILED', 'CANCELLED', 'EXPIRED'].includes(status);
+      let reached = order.indexOf(status);
+      if (status === 'COMPLETED') reached = 4;
+      if (failed) reached = 0;
+      return labels.map((l, i) => {
+        const cls = i <= reached ? 'done' : (failed && i === 4 ? 'fail' : '');
+        return `<div class="step ${cls}"><div class="dot"></div>${i === 4 && failed ? esc(STATUS[status]) : l}</div>`;
+      }).join('');
+    }
+
+    async function load() {
+      tx = (await query(sb.from('transactions').select('*').eq('id', id)))[0];
+      if (!tx) { $('main').innerHTML = '<div class="card empty">Opération introuvable.</div>'; return; }
+      const [svc, logs, proofs, owner] = await Promise.all([
+        query(sb.from('services').select('name, category').eq('id', tx.service_id)),
+        query(sb.from('transaction_logs').select('*').eq('transaction_id', id).order('created_at')),
+        query(sb.from('transaction_proofs').select('*').eq('transaction_id', id).order('created_at')),
+        ctx.isStaff ? query(sb.from('profiles').select('full_name, email, phone').eq('id', tx.user_id)) : [null],
+      ]);
+      const s = svc[0], c = tx.currency, o = owner[0];
+
+      document.title = 'MKM FINANCE — ' + tx.reference;
+      $('#ref').textContent = tx.reference;
+      $('#head-status').innerHTML = statusBadge(tx.status) + deadlineHtml(tx);
+      $('#steps').innerHTML = steps(tx.status);
+
+      const rows = [
+        o && ['Client', `${esc(o.full_name || '—')} · ${esc(o.email)} ${o.phone ? '· ' + esc(o.phone) : ''}`],
+        ['Type', esc(OPS[tx.transaction_type])],
+        ['Service', esc(s ? `${s.name} (${CATEGORIES[s.category]})` : '—') + ` · traitement ${esc(MODES[tx.processing_mode])}`],
+        ['Montant demandé', fmt(tx.amount, c)],
+        ['Frais MKM', tx.fee_exempt ? '0 (exemption Super Admin)' : fmt(tx.fee_amount, c)],
+        ['Frais externes connus', fmt(tx.external_fee_amount, c) + (tx.external_fee_absorbed ? ' — coût supporté par MKM' : '')],
+        ['Montant net estimé', `<b>${fmt(tx.net_amount, c)}</b>`],
+        tx.target_currency && ['Convertir en', esc(tx.target_currency)],
+        tx.exchange_rate && ['Taux appliqué', `1 ${esc(c)} = ${fmt(tx.exchange_rate, 'HTG')} <span class="muted">(${fdate(tx.exchange_rate_at)})</span>`],
+        tx.recipient_identifier && ['Destinataire', esc(tx.recipient_identifier) + (tx.recipient_name ? ' · ' + esc(tx.recipient_name) : '')],
+        tx.blockchain_network && ['Réseau', esc(tx.blockchain_network)],
+        tx.blockchain_address && ['Adresse', `<span class="mono">${esc(tx.blockchain_address)}</span>`],
+        tx.client_reference && ['Votre référence', esc(tx.client_reference)],
+        tx.description && ['Commentaire', esc(tx.description)],
+        tx.provider_reference && ['Référence externe', `<span class="mono">${esc(tx.provider_reference)}</span>`],
+        tx.rejection_reason && ['Motif', esc(tx.rejection_reason)],
+        ['Créée le', fdate(tx.created_at)],
+        ['Échéance (12 h)', fdate(tx.deadline_at)],
+        tx.processing_started_at && ['Traitement démarré', fdate(tx.processing_started_at)],
+        tx.completed_at && ['Clôturée le', fdate(tx.completed_at)],
+      ].filter(Boolean);
+      $('#details').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+
+      $('#proofs').innerHTML = proofs.map(p => `<div class="actions" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
+          <span>${p.kind === 'payment' ? 'Preuve de paiement' : 'Preuve de confirmation'} <span class="muted">· ${fdate(p.created_at)}</span></span>
+          <button class="ghost sm" data-path="${esc(p.storage_path)}">Voir</button></div>`).join('')
+        || '<p class="muted">Aucun justificatif.</p>';
+      $$('#proofs [data-path]').forEach(b => b.onclick = () => openProof(b.dataset.path));
+
+      $('#logs').innerHTML = logs.map(l => `<li><b>${esc(LOG_LABELS[l.action] || l.action)}</b>
+          ${l.new_status && l.new_status !== l.old_status ? ' → ' + statusBadge(l.new_status) : ''}
+          <div class="muted">${fdate(l.created_at)}${l.description ? ' · ' + esc(l.description) : ''}${l.metadata?.provider_reference ? ' · réf. ' + esc(l.metadata.provider_reference) : ''}</div></li>`).join('');
+
+      // Actions client
+      const own = tx.user_id === ctx.profile.id;
+      $('#client-actions').innerHTML = own && tx.status === 'PENDING' ? '<button class="ghost" id="cancel">Annuler la demande</button>' : '';
+      if ($('#cancel')) $('#cancel').onclick = cancel;
+      $('#proof-upload').classList.toggle('hidden', !(own && ['PENDING', 'UNDER_REVIEW'].includes(tx.status)));
+
+      // Actions Admin
+      $('#admin-panel').classList.toggle('hidden', !ctx.isStaff);
+      if (ctx.isStaff) {
+        const btns = (NEXT[tx.status] || []).map(([st, label, cls]) => `<button class="${cls}" data-status="${st}">${label}</button>`);
+        btns.push('<button class="ghost" data-status="">Enregistrer note / référence</button>');
+        $('#admin-actions').innerHTML = btns.join('');
+        $$('#admin-actions [data-status]').forEach(b => b.onclick = () => adminUpdate(b.dataset.status || null, b));
+      }
+    }
+
+    async function cancel() {
+      if (!confirm('Annuler cette demande ?')) return;
+      try { await rpc('cancel_transaction', { p_id: id }); toast('Demande annulée'); load(); }
+      catch (e) { toast(e.message, true); }
+    }
+
+    async function adminUpdate(status, btn) {
+      if (status && !confirm(`Confirmer : ${STATUS[status]} ?`)) return;
+      btn.disabled = true;
+      try {
+        await rpc('admin_update_transaction', { p_id: id, p_new_status: status, p_note: $('#a-note').value || null, p_provider_reference: $('#a-ref').value || null });
+        $('#a-note').value = ''; $('#a-ref').value = '';
+        toast('Transaction mise à jour'); await load();
+      } catch (e) { toast(e.message, true); btn.disabled = false; }
+    }
+
+    async function upload(input, kind, btn) {
+      const file = $(input).files[0];
+      if (!file) return toast('Choisissez un fichier', true);
+      btn.disabled = true;
+      try { await uploadProof(ctx.profile.id, id, file, kind); $(input).value = ''; toast('Justificatif ajouté'); await load(); }
+      catch (e) { toast(e.message, true); }
+      btn.disabled = false;
+    }
+    $('#c-upload').onclick = e => upload('#c-proof', 'payment', e.target);
+    $('#a-upload').onclick = e => upload('#a-proof', 'confirmation', e.target);
+
+    (async () => {
+      ctx = await initPage();
+      $('#back').href = ctx.isStaff && param('from') === 'admin' ? 'admin.html#transactions' : 'history.html';
+      $('#created').classList.toggle('hidden', !param('created'));
+      if (!id) { $('main').innerHTML = '<div class="card empty">Opération introuvable.</div>'; return; }
+      await load().catch(e => toast(e.message, true));
+      watchTransactions(() => load(), `id=eq.${id}`);
+      setInterval(() => tx && ($('#head-status').innerHTML = statusBadge(tx.status) + deadlineHtml(tx)), 30000);
+    })();
+  </script>
+</body>
+</html>

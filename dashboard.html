@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Tableau de bord</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <div class="page-head">
+      <div><h1 id="hello">Tableau de bord</h1><div class="muted">Montants indicatifs en HTG au taux de chaque demande</div></div>
+      <a class="btn" href="new.html">+ Nouvelle opération</a>
+    </div>
+
+    <div class="grid" id="stats"></div>
+    <div id="alerts"></div>
+
+    <section class="card">
+      <div class="page-head" style="margin-bottom:8px"><h2 style="margin:0">Dernières opérations</h2><a href="history.html">Tout l'historique →</a></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Référence</th><th>Opération</th><th>Montant</th><th>Statut</th><th>Date</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    let ctx, services = {};
+
+    async function load() {
+      const [txs, svc] = await Promise.all([
+        query(sb.from('transactions').select('*').eq('user_id', ctx.profile.id).order('created_at', { ascending: false })),
+        query(sb.from('services').select('id, name')),
+      ]);
+      svc.forEach(s => (services[s.id] = s.name));
+
+      const open = txs.filter(t => OPEN_STATUSES.includes(t.status));
+      const done = txs.filter(t => t.status === 'COMPLETED');
+      const refused = txs.filter(t => ['REJECTED', 'FAILED'].includes(t.status));
+      const volumeHtg = done.reduce((a, t) => a + Number(t.amount) * Number(t.exchange_rate || 0), 0);
+      const late = open.filter(t => deadlineInfo(t).late);
+
+      $('#stats').innerHTML = `
+        <div class="stat gold"><div class="label">Volume terminé (≈ HTG)</div><div class="value">${fmt(volumeHtg, 'HTG')}</div></div>
+        <div class="stat"><div class="label">En cours</div><div class="value">${open.length}</div></div>
+        <div class="stat"><div class="label">Terminées</div><div class="value">${done.length}</div></div>
+        <div class="stat"><div class="label">Refusées / échouées</div><div class="value">${refused.length}</div></div>
+        <div class="stat ${late.length ? 'alert' : ''}"><div class="label">En retard (> 12 h)</div><div class="value">${late.length}</div></div>`;
+
+      const alerts = open.filter(t => deadlineInfo(t).cls);
+      $('#alerts').innerHTML = alerts.map(t => {
+        const d = deadlineInfo(t);
+        return `<div class="notice ${d.late ? 'bad' : ''}"><a href="transaction.html?id=${t.id}"><b class="mono">${esc(t.reference)}</b></a>
+          — ${esc(OPS[t.transaction_type])} ${fmt(t.amount, t.currency)} : ${esc(d.text)}.
+          ${d.late ? 'MKM FINANCE a été alerté ; le statut réel s\'affichera dès confirmation.' : ''}</div>`;
+      }).join('');
+
+      $('#recent').innerHTML = txs.slice(0, 8).map(t => `
+        <tr class="link" onclick="location.href='transaction.html?id=${t.id}'">
+          <td class="mono">${esc(t.reference)}</td>
+          <td>${esc(OPS[t.transaction_type])}<div class="muted">${esc(services[t.service_id] || '')}</div></td>
+          <td>${fmt(t.amount, t.currency)}</td>
+          <td>${statusBadge(t.status)}${deadlineHtml(t)}</td>
+          <td class="muted">${fdate(t.created_at)}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">Aucune opération pour le moment. <a href="new.html">Créer ma première demande</a></td></tr>';
+    }
+
+    (async () => {
+      ctx = await initPage();
+      $('#hello').textContent = 'Bonjour ' + (ctx.profile.full_name || '').split(' ')[0];
+      await load().catch(e => toast(e.message, true));
+      watchTransactions(() => load(), `user_id=eq.${ctx.profile.id}`);
+      setInterval(() => load().catch(() => {}), 60000);   // met à jour les délais affichés
+    })();
+  </script>
+</body>
+</html>

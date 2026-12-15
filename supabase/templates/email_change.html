@@ -1,0 +1,13 @@
+<!-- Supabase > Authentication > Email Templates > "Change Email Address"
+     Sujet : Confirmez votre nouvelle adresse email MKM FINANCE -->
+<div style="background:#0c0d10;padding:32px 16px;font-family:Arial,Helvetica,sans-serif">
+  <div style="max-width:520px;margin:0 auto;background:#17181e;border:1px solid #2a2c35;border-radius:14px;padding:28px;color:#f4f4f5">
+    <div style="font-size:20px;font-weight:800;letter-spacing:1px">MKM <span style="color:#d4af37">FINANCE</span></div>
+    <h2 style="margin:22px 0 8px;font-size:18px">Changement d'adresse email</h2>
+    <p style="color:#c9cad1;line-height:1.6">Confirmez le passage de {{ .Email }} à {{ .NewEmail }}.</p>
+    <p style="margin:26px 0">
+      <a href="{{ .ConfirmationURL }}" style="background:#d4af37;color:#111;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px;display:inline-block">Confirmer la nouvelle adresse</a>
+    </p>
+    <p style="color:#9a9ca7;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, contactez MKM FINANCE immédiatement.</p>
+  </div>
+</div>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Nouvelle opération</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <div class="page-head"><h1>Nouvelle opération</h1></div>
+
+    <div class="grid-2">
+      <form class="card" id="form" novalidate>
+        <div class="row">
+          <div><label for="type">Type d'opération</label><select id="type" required></select></div>
+          <div><label for="service">Service</label><select id="service" required></select></div>
+          <div><label for="currency">Devise</label><select id="currency" required></select></div>
+          <div><label for="amount">Montant</label><input id="amount" type="number" step="any" min="0" inputmode="decimal" required></div>
+          <div class="f-conversion"><label for="target">Convertir en</label><select id="target"></select></div>
+          <div class="f-method"><label for="method">Moyen de paiement</label><select id="method"></select></div>
+        </div>
+        <div id="method-instructions" class="notice hidden" style="margin-top:14px;white-space:pre-line"></div>
+
+        <div class="f-recipient row">
+          <div><label for="recipient">Compte ou identifiant destinataire</label>
+            <input id="recipient" placeholder="Email Wise, identifiant Meru, n° de compte...">
+            <div class="hint">Ne communiquez jamais votre mot de passe.</div></div>
+          <div><label for="recipient-name">Nom du titulaire</label><input id="recipient-name"></div>
+        </div>
+        <div class="f-address">
+          <label for="address">Adresse <span id="network-name"></span></label>
+          <input id="address" class="mono" autocomplete="off" spellcheck="false">
+          <div class="hint">Vérifiez le réseau : une adresse sur le mauvais réseau peut entraîner une perte définitive.</div>
+        </div>
+
+        <div class="row">
+          <div><label for="client-ref">Référence (optionnel)</label><input id="client-ref" placeholder="N° de reçu, hash, référence de virement..."></div>
+          <div class="f-proof"><label for="proof">Preuve de paiement (image ou PDF)</label><input id="proof" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></div>
+        </div>
+        <label for="comment">Commentaire (optionnel)</label><textarea id="comment" rows="2"></textarea>
+
+        <label class="check"><input type="checkbox" id="accept"> J'ai vérifié les informations et j'accepte les conditions de l'opération.</label>
+        <p><button type="submit" id="submit">Envoyer la demande</button></p>
+      </form>
+
+      <aside>
+        <div class="card">
+          <h2>Récapitulatif</h2>
+          <div class="summary" id="summary"><div class="muted">Choisissez un service et un montant.</div></div>
+          <div class="hint" style="margin-top:10px" id="conditions"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    let ctx, settings, services = [], networks = {}, methods = [], quote = null, quoteTimer;
+    let idempotencyKey = crypto.randomUUID();   // une clé par formulaire : bloque les doubles soumissions
+
+    const svc = () => services.find(s => s.id === $('#service').value);
+    const type = () => $('#type').value;
+
+    function fillTypes() {
+      const avail = Object.keys(OPS).filter(op => services.some(s => s.supported_operations.includes(op)));
+      $('#type').innerHTML = avail.map(op => `<option value="${op}">${OPS[op]}</option>`).join('');
+      const pre = param('type'); if (pre && avail.includes(pre)) $('#type').value = pre;
+    }
+    function fillServices() {
+      const list = services.filter(s => s.supported_operations.includes(type()));
+      const prev = $('#service').value;
+      $('#service').innerHTML = list.map(s => `<option value="${s.id}">${esc(s.name)} · ${esc(CATEGORIES[s.category])}</option>`).join('');
+      if (list.some(s => s.id === prev)) $('#service').value = prev;
+      fillCurrencies();
+    }
+    function fillCurrencies() {
+      const s = svc(); const prev = $('#currency').value;
+      $('#currency').innerHTML = (s?.supported_currencies || []).map(c => `<option>${esc(c)}</option>`).join('');
+      if (s?.supported_currencies.includes(prev)) $('#currency').value = prev;
+      const rates = Object.keys(settings.exchange_rates || {});
+      $('#target').innerHTML = rates.filter(c => c !== $('#currency').value).map(c => `<option>${esc(c)}</option>`).join('');
+      updateFields();
+    }
+    function updateFields() {
+      const s = svc(), t = type(), net = s?.crypto_network_id ? networks[s.crypto_network_id] : null;
+      const show = (sel, on) => $$(sel).forEach(e => e.classList.toggle('hidden', !on));
+      show('.f-conversion', t === 'conversion');
+      show('.f-recipient', !net && ['recharge', 'transfer', 'withdrawal'].includes(t));
+      show('.f-address', !!net && t !== 'deposit');
+      show('.f-proof', t === 'deposit');
+      $('#network-name').textContent = net ? `${net.asset_code} · ${net.network_name}${net.is_testnet ? ' (TESTNET)' : ''}` : '';
+
+      const ms = methods.filter(m => m.service_id === s?.id && m.currency === $('#currency').value);
+      show('.f-method', t === 'deposit' && ms.length > 0);
+      $('#method').innerHTML = ms.map(m => `<option value="${m.id}">${esc(m.method_name)}</option>`).join('');
+      showInstructions();
+      requestQuote();
+    }
+    function showInstructions() {
+      const m = methods.find(x => x.id === $('#method').value);
+      const on = type() === 'deposit' && m?.instructions;
+      $('#method-instructions').classList.toggle('hidden', !on);
+      $('#method-instructions').textContent = on ? 'Instructions de paiement :\n' + m.instructions : '';
+    }
+
+    // Aperçu calculé par le serveur (frais, minimum, exemption Super Admin)
+    function requestQuote() {
+      clearTimeout(quoteTimer); quote = null;
+      const amount = parseFloat($('#amount').value);
+      if (!svc() || !(amount > 0)) { $('#summary').innerHTML = '<div class="muted">Choisissez un service et un montant.</div>'; return; }
+      quoteTimer = setTimeout(async () => {
+        try {
+          quote = await rpc('calculate_fees', { p_service_id: svc().id, p_type: type(), p_amount: amount, p_currency: $('#currency').value });
+          renderSummary();
+        } catch (e) { $('#summary').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+      }, 350);
+    }
+    function renderSummary() {
+      const q = quote, c = q.currency, s = svc();
+      const lines = [
+        ['Montant demandé', fmt(q.amount, c)],
+        ['Frais MKM', q.fee_exempt ? '0 (exempté)' : fmt(q.fee_amount, c)],
+        ['Frais externes connus', fmt(q.external_fee_amount, c) + (q.external_fee_absorbed ? ' (pris en charge par MKM)' : '')],
+      ];
+      let html = lines.map(([k, v]) => `<div class="line"><span>${k}</span><span>${v}</span></div>`).join('');
+      html += `<div class="line total"><span>Montant estimé ${type() === 'deposit' ? 'crédité' : 'à recevoir'}</span><span>${fmt(q.net_amount, c)}</span></div>`;
+      if (type() === 'conversion') {
+        const to = $('#target').value, r = settings.exchange_rates || {};
+        if (r[to]) html += `<div class="line"><span>Estimation en ${esc(to)}</span><span>${fmt(q.net_amount * q.exchange_rate / r[to], to)}</span></div>`;
+      }
+      html += `<div class="line"><span>Équivalent</span><span>≈ ${fmt(q.amount_htg, 'HTG')}</span></div>
+        <div class="line"><span>Délai cible</span><span>${q.deadline_hours} heures maximum</span></div>`;
+      $('#summary').innerHTML = html;
+      $('#conditions').innerHTML = `Traitement ${s.processing_mode === 'manual' ? 'manuel par l\'équipe MKM FINANCE' : s.processing_mode === 'api' ? 'automatique via le fournisseur' : 'automatique si disponible, sinon manuel'}.
+        Taux du ${fdate(q.exchange_rate_at)}. Minimum : ${q.min_amount_usd} USD ou équivalent.
+        Les délais des banques, fournisseurs et réseaux blockchain ne dépendent pas de MKM : un retard sera signalé, jamais masqué.
+        L'opération n'est terminée qu'après confirmation réelle (référence ou preuve).`;
+    }
+
+    $('#type').onchange = fillServices;
+    $('#service').onchange = fillCurrencies;
+    $('#currency').onchange = () => { fillCurrencies(); };
+    $('#target').onchange = () => quote && renderSummary();
+    $('#method').onchange = showInstructions;
+    $('#amount').oninput = requestQuote;
+
+    $('#form').onsubmit = async e => {
+      e.preventDefault();
+      if (!quote) return toast('Vérifiez le montant : le récapitulatif doit s\'afficher sans erreur', true);
+      if (!$('#accept').checked) return toast('Veuillez confirmer les informations', true);
+      const t = type(), visible = sel => !$(sel).closest('.hidden');
+      const file = visible('#proof') ? $('#proof').files[0] : null;
+      const btn = $('#submit'); btn.disabled = true; btn.textContent = 'Envoi...';
+      try {
+        const res = await rpc('create_transaction', {
+          p_service_id: svc().id, p_type: t, p_amount: parseFloat($('#amount').value), p_currency: $('#currency').value,
+          p_idempotency_key: idempotencyKey,
+          p_payment_method_id: visible('#method') ? $('#method').value || null : null,
+          p_recipient_identifier: visible('#recipient') ? $('#recipient').value : null,
+          p_recipient_name: visible('#recipient-name') ? $('#recipient-name').value : null,
+          p_blockchain_address: visible('#address') ? $('#address').value : null,
+          p_client_reference: $('#client-ref').value, p_description: $('#comment').value,
+          p_target_currency: t === 'conversion' ? $('#target').value : null,
+        });
+        if (file) {
+          try { await uploadProof(ctx.profile.id, res.id, file); }
+          catch (err) { toast('Demande créée, mais la preuve n\'a pas pu être envoyée : ' + err.message + '. Ajoutez-la depuis le détail.', true); }
+        }
+        idempotencyKey = crypto.randomUUID();
+        location.href = `transaction.html?id=${res.id}&created=1`;
+      } catch (err) {
+        toast(err.message, true);
+        btn.disabled = false; btn.textContent = 'Envoyer la demande';
+      }
+    };
+
+    (async () => {
+      ctx = await initPage();
+      try {
+        const [s, n, m, st] = await Promise.all([
+          query(sb.from('services').select('*').eq('is_active', true).order('name')),
+          query(sb.from('crypto_networks').select('*').eq('is_active', true)),
+          query(sb.from('payment_methods').select('*').eq('is_active', true)),
+          loadSettings(),
+        ]);
+        services = s; methods = m; settings = st;
+        n.forEach(x => (networks[x.id] = x));
+        if (!services.length) return $('#form').innerHTML = '<p class="empty">Aucun service disponible pour le moment.</p>';
+        fillTypes(); fillServices();
+      } catch (e) { toast(e.message, true); }
+    })();
+  </script>
+</body>
+</html>

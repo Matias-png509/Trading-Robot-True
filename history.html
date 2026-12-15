@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MKM FINANCE — Historique</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0d10">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <div class="page-head"><h1>Historique</h1><a class="btn" href="new.html">+ Nouvelle opération</a></div>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <input id="search" placeholder="Rechercher une référence..." aria-label="Rechercher">
+        <select id="f-status" aria-label="Statut"><option value="">Tous les statuts</option></select>
+        <select id="f-type" aria-label="Type"><option value="">Tous les types</option></select>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Référence</th><th>Type</th><th>Service</th><th>Montant</th><th>Frais</th><th>Date</th><th>Statut / délai</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+  <script>
+    let ctx, txs = [], services = {};
+    $('#f-status').innerHTML += Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    $('#f-type').innerHTML += Object.entries(OPS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+
+    function render() {
+      const q = $('#search').value.trim().toUpperCase(), st = $('#f-status').value, ty = $('#f-type').value;
+      const list = txs.filter(t => (!q || t.reference.includes(q) || (t.client_reference || '').toUpperCase().includes(q))
+        && (!st || t.status === st) && (!ty || t.transaction_type === ty));
+      $('#rows').innerHTML = list.map(t => `
+        <tr class="link ${deadlineInfo(t).late ? 'late' : ''}" onclick="location.href='transaction.html?id=${t.id}'">
+          <td class="mono">${esc(t.reference)}</td>
+          <td>${esc(OPS[t.transaction_type])}</td>
+          <td>${esc(services[t.service_id] || '—')}</td>
+          <td>${fmt(t.amount, t.currency)}<div class="muted">net ${fmt(t.net_amount, t.currency)}</div></td>
+          <td>${t.fee_exempt ? '<span class="muted">exempté</span>' : fmt(t.fee_amount, t.currency)}</td>
+          <td class="muted">${fdate(t.created_at)}</td>
+          <td>${statusBadge(t.status)}${deadlineHtml(t)}</td></tr>`).join('')
+        || '<tr><td colspan="7" class="empty">Aucune opération.</td></tr>';
+    }
+
+    async function load() {
+      const [t, s] = await Promise.all([
+        query(sb.from('transactions').select('*').eq('user_id', ctx.profile.id).order('created_at', { ascending: false })),
+        query(sb.from('services').select('id, name')),
+      ]);
+      txs = t; s.forEach(x => (services[x.id] = x.name));
+      render();
+    }
+
+    ['#search', '#f-status', '#f-type'].forEach(s => $(s).addEventListener('input', render));
+    (async () => {
+      ctx = await initPage();
+      await load().catch(e => toast(e.message, true));
+      watchTransactions(() => load(), `user_id=eq.${ctx.profile.id}`);
+    })();
+  </script>
+</body>
+</html>

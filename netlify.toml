@@ -1,0 +1,5 @@
+# Déploiement Netlify : génère assets/config.js depuis les variables d'environnement
+# (Site configuration > Environment variables : SUPABASE_URL et SUPABASE_ANON_KEY).
+[build]
+  command = "sh tools/build-config.sh"
+  publish = "."

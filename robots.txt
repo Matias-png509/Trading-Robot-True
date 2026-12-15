@@ -1,0 +1,10 @@
+# MKM FINANCE — seules les pages publiques sont indexées
+User-agent: *
+Disallow: /dashboard.html
+Disallow: /new.html
+Disallow: /history.html
+Disallow: /transaction.html
+Disallow: /account.html
+Disallow: /admin.html
+Disallow: /supabase/
+Disallow: /tools/

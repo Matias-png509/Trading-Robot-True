@@ -1,0 +1,48 @@
+# Publication sur GitHub Pages à chaque envoi sur main.
+# La clé Supabase vient des secrets du dépôt (Settings > Secrets and variables > Actions) :
+# SUPABASE_URL et SUPABASE_ANON_KEY. Elle n'est jamais écrite dans le code.
+# Pages > Source doit être réglé sur « GitHub Actions ».
+name: Publier sur GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Générer assets/config.js depuis les secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: sh tools/build-config.sh
+
+      - name: Préparer le site (pages publiques uniquement)
+        run: |
+          mkdir _site
+          cp *.html robots.txt _site/
+          cp -r assets _site/
+          rm -f _site/assets/config.example.js
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,12 @@
+# Secrets : jamais sur GitHub
+.env
+.env.*
+!.env.example
+# Clé Supabase : générée au déploiement (tools/build-config.sh), modèle = assets/config.example.js
+assets/config.js
+_site/
+supabase/.temp/
+supabase/.branches/
+__pycache__/
+.DS_Store
+Thumbs.db
