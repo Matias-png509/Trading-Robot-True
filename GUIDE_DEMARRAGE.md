@@ -188,7 +188,7 @@ Dès qu'une opération est envoyée, le site appelle la fonction `execute-transa
 du fournisseur. Si l'API n'est pas encore configurée ou échoue, l'opération reste **En attente** et bascule en
 traitement manuel (rien n'est simulé). Les dépôts ne s'exécutent pas : ils sont crédités à réception des fonds.
 
-**À installer une fois (2 actions) :**
+**Installé le 20/12/2026** (migration 4 + fonction `execute-transaction`, testés de bout en bout). Pour une réinstallation :
 - [ ] Supabase > SQL Editor : exécuter `supabase/migrations/20261220000100_auto_execution.sql`.
 - [ ] Déployer la fonction (Supabase CLI) :
   `supabase functions deploy execute-transaction --project-ref gazmswhcixfxynamubqy`
