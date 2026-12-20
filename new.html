@@ -43,7 +43,7 @@
         <label for="comment">Commentaire (optionnel)</label><textarea id="comment" rows="2"></textarea>
 
         <label class="check"><input type="checkbox" id="accept"> J'ai vérifié les informations et j'accepte les conditions de l'opération.</label>
-        <p><button type="submit" id="submit">Envoyer la demande</button></p>
+        <p><button type="submit" id="submit">Exécuter l'opération</button></p>
       </form>
 
       <aside>
@@ -136,7 +136,7 @@
       html += `<div class="line"><span>Équivalent</span><span>≈ ${fmt(q.amount_htg, 'HTG')}</span></div>
         <div class="line"><span>Délai cible</span><span>${q.deadline_hours} heures maximum</span></div>`;
       $('#summary').innerHTML = html;
-      $('#conditions').innerHTML = `Traitement ${s.processing_mode === 'manual' ? 'manuel par l\'équipe MKM FINANCE' : s.processing_mode === 'api' ? 'automatique via le fournisseur' : 'automatique si disponible, sinon manuel'}.
+      $('#conditions').innerHTML = `${s.processing_mode === 'manual' ? 'Traitement manuel par l\'équipe MKM FINANCE' : 'Exécution automatique dès l\'envoi via l\'API du fournisseur ; si elle est indisponible, l\'équipe MKM FINANCE prend le relais'}.
         Taux du ${fdate(q.exchange_rate_at)}. Minimum : ${q.min_amount_usd} USD ou équivalent.
         Les délais des banques, fournisseurs et réseaux blockchain ne dépendent pas de MKM : un retard sera signalé, jamais masqué.
         L'opération n'est terminée qu'après confirmation réelle (référence ou preuve).`;
@@ -172,10 +172,13 @@
           catch (err) { toast('Demande créée, mais la preuve n\'a pas pu être envoyée : ' + err.message + '. Ajoutez-la depuis le détail.', true); }
         }
         idempotencyKey = crypto.randomUUID();
+        // Exécution automatique immédiate (API du fournisseur ; sinon bascule en traitement manuel)
+        btn.textContent = 'Exécution...';
+        await executeTransaction(res.id);
         location.href = `transaction.html?id=${res.id}&created=1`;
       } catch (err) {
         toast(err.message, true);
-        btn.disabled = false; btn.textContent = 'Envoyer la demande';
+        btn.disabled = false; btn.textContent = 'Exécuter l\'opération';
       }
     };
 

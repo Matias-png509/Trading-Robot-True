@@ -182,3 +182,25 @@ par `tools/build-config.sh` à partir de deux variables secrètes. Valeurs : *Su
 | « Taux de change indisponible pour X » | Ajouter le taux de X dans Administration > Paramètres |
 | Aucun service dans « Nouvelle opération » | Services inactifs ou sans opération cochée |
 | Pas d'alertes de délai dans le journal | pg_cron non activé (étape 2) |
+
+## Exécution automatique des opérations (préparée le 20/12/2026)
+Dès qu'une opération est envoyée, le site appelle la fonction `execute-transaction`, qui l'exécute via l'API
+du fournisseur. Si l'API n'est pas encore configurée ou échoue, l'opération reste **En attente** et bascule en
+traitement manuel (rien n'est simulé). Les dépôts ne s'exécutent pas : ils sont crédités à réception des fonds.
+
+**À installer une fois (2 actions) :**
+- [ ] Supabase > SQL Editor : exécuter `supabase/migrations/20261220000100_auto_execution.sql`.
+- [ ] Déployer la fonction (Supabase CLI) :
+  `supabase functions deploy execute-transaction --project-ref gazmswhcixfxynamubqy`
+  (ou me donner un nouveau jeton temporaire, que tu révoques ensuite).
+
+**Brancher un fournisseur** = définir ses secrets (*Edge Functions > Secrets*) puis finaliser son adaptateur
+dans `supabase/functions/execute-transaction/index.ts` d'après sa documentation officielle :
+| Fournisseur | Secrets |
+|---|---|
+| Wise | `WISE_API_TOKEN`, `WISE_PROFILE_ID` (compte Wise Business + accès API) |
+| Meru | `MERU_API_KEY` |
+| Broker | `BROKER_<SLUG>_API_KEY` (ex. `BROKER_BROKER_API_KEY`) |
+| Retraits crypto | `CRYPTO_SIGNER_URL`, `CRYPTO_SIGNER_TOKEN` (service de signature externe : aucune clé privée dans Supabase) |
+
+Désactiver toute exécution automatique : *Administration > Paramètres* ou `admin_settings.auto_execution_enabled = false`.

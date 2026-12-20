@@ -14,7 +14,7 @@
       <div><a href="#" id="back">← Retour</a><h1 class="mono" id="ref" style="margin-top:6px">…</h1><div id="head-status"></div></div>
       <div class="actions" id="client-actions"></div>
     </div>
-    <div id="created" class="notice hidden">Votre demande a bien été enregistrée. Vous pouvez suivre son traitement ici en temps réel.</div>
+    <div id="created" class="notice hidden">Votre opération a été enregistrée et envoyée à l'exécution automatique. Suivez son statut ici en temps réel.</div>
 
     <section class="card">
       <div class="steps" id="steps"></div>
@@ -58,9 +58,11 @@
     let ctx, tx;
 
     const LOG_LABELS = {
-      created: 'Demande créée', 'client.cancel': 'Annulée par le client', 'admin.status': 'Statut mis à jour',
+      created: 'Opération créée', 'client.cancel': 'Annulée par le client', 'admin.status': 'Statut mis à jour',
       'admin.note': 'Note ajoutée', 'provider.status': 'Mise à jour du fournisseur', 'proof.payment': 'Preuve de paiement ajoutée',
       'proof.confirmation': 'Preuve de confirmation ajoutée', 'deadline.near': 'Échéance proche', 'deadline.overdue': 'Délai de 12 h dépassé',
+      'auto.start': 'Exécution automatique lancée', 'auto.submitted': 'Exécutée automatiquement', 'auto.completed': 'Confirmée par le fournisseur',
+      'auto.not_configured': 'API non configurée', 'auto.skipped': 'Pas d\'exécution automatique', 'auto.error': 'Échec de l\'exécution automatique',
     };
     const NEXT = {   // actions Admin possibles selon le statut (vérifiées aussi côté serveur)
       PENDING: [['UNDER_REVIEW', 'Mettre en vérification', 'ghost'], ['PROCESSING', 'Mettre en traitement', ''], ['REJECTED', 'Refuser', 'danger'], ['EXPIRED', 'Expirer', 'ghost']],
@@ -70,7 +72,7 @@
 
     function steps(status) {
       const order = ['PENDING', 'UNDER_REVIEW', 'PROCESSING', 'COMPLETED'];
-      const labels = ['Demande créée', 'Vérification', 'Traitement', 'Confirmation', 'Clôture'];
+      const labels = ['Opération créée', 'Vérification', 'Traitement', 'Confirmation', 'Clôture'];
       const failed = ['REJECTED', 'FAILED', 'CANCELLED', 'EXPIRED'].includes(status);
       let reached = order.indexOf(status);
       if (status === 'COMPLETED') reached = 4;
@@ -112,6 +114,7 @@
         tx.blockchain_address && ['Adresse', `<span class="mono">${esc(tx.blockchain_address)}</span>`],
         tx.client_reference && ['Votre référence', esc(tx.client_reference)],
         tx.description && ['Commentaire', esc(tx.description)],
+        tx.auto_status && ['Exécution automatique', esc(AUTO_STATUS[tx.auto_status] || tx.auto_status) + (ctx.isStaff && tx.auto_error ? ` <span class="muted">(${esc(tx.auto_error)})</span>` : '')],
         tx.provider_reference && ['Référence externe', `<span class="mono">${esc(tx.provider_reference)}</span>`],
         tx.rejection_reason && ['Motif', esc(tx.rejection_reason)],
         ['Créée le', fdate(tx.created_at)],
@@ -133,7 +136,7 @@
 
       // Actions client
       const own = tx.user_id === ctx.profile.id;
-      $('#client-actions').innerHTML = own && tx.status === 'PENDING' ? '<button class="ghost" id="cancel">Annuler la demande</button>' : '';
+      $('#client-actions').innerHTML = own && tx.status === 'PENDING' ? '<button class="ghost" id="cancel">Annuler l\'opération</button>' : '';
       if ($('#cancel')) $('#cancel').onclick = cancel;
       $('#proof-upload').classList.toggle('hidden', !(own && ['PENDING', 'UNDER_REVIEW'].includes(tx.status)));
 
@@ -141,15 +144,22 @@
       $('#admin-panel').classList.toggle('hidden', !ctx.isStaff);
       if (ctx.isStaff) {
         const btns = (NEXT[tx.status] || []).map(([st, label, cls]) => `<button class="${cls}" data-status="${st}">${label}</button>`);
+        if (tx.status === 'PENDING' && tx.processing_mode !== 'manual') btns.unshift('<button id="auto-retry">Relancer l\'exécution automatique</button>');
         btns.push('<button class="ghost" data-status="">Enregistrer note / référence</button>');
         $('#admin-actions').innerHTML = btns.join('');
         $$('#admin-actions [data-status]').forEach(b => b.onclick = () => adminUpdate(b.dataset.status || null, b));
+        if ($('#auto-retry')) $('#auto-retry').onclick = async e => {
+          e.target.disabled = true;
+          const r = await executeTransaction(id);
+          toast(r ? 'Exécution automatique : ' + (AUTO_STATUS[r.result] || r.result) : 'Exécution automatique indisponible', !r);
+          await load();
+        };
       }
     }
 
     async function cancel() {
-      if (!confirm('Annuler cette demande ?')) return;
-      try { await rpc('cancel_transaction', { p_id: id }); toast('Demande annulée'); load(); }
+      if (!confirm('Annuler cette opération ?')) return;
+      try { await rpc('cancel_transaction', { p_id: id }); toast('Opération annulée'); load(); }
       catch (e) { toast(e.message, true); }
     }
 

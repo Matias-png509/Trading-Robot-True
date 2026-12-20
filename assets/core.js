@@ -93,6 +93,23 @@ async function uploadProof(userId, transactionId, file, kind = 'payment') {
   if (error) throw new Error(error.message);
   await rpc('add_transaction_proof', { p_transaction_id: transactionId, p_storage_path: path, p_file_type: file.type, p_kind: kind });
 }
+// Lance l'exécution automatique d'une opération (Edge Function execute-transaction).
+// Ne lève jamais d'erreur : en cas d'échec, l'opération reste en attente pour un traitement manuel.
+async function executeTransaction(id) {
+  try {
+    const { data, error } = await sb.functions.invoke('execute-transaction', { body: { transaction_id: id } });
+    if (error) throw error;
+    return data;
+  } catch (e) {
+    console.warn('Exécution automatique indisponible :', e?.message || e);
+    return null;
+  }
+}
+const AUTO_STATUS = {
+  processing: 'Exécution en cours…', submitted: 'Exécutée automatiquement', not_configured: 'API non configurée : traitement manuel',
+  skipped: 'Pas d\'exécution automatique pour ce type d\'opération', error: 'Échec de l\'exécution automatique : traitement manuel',
+};
+
 // Lien temporaire (2 minutes) vers un fichier privé
 async function openProof(path) {
   const { data, error } = await sb.storage.from('proofs').createSignedUrl(path, 120);
