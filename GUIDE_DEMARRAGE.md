@@ -204,3 +204,12 @@ dans `supabase/functions/execute-transaction/index.ts` d'après sa documentation
 | Retraits crypto | `CRYPTO_SIGNER_URL`, `CRYPTO_SIGNER_TOKEN` (service de signature externe : aucune clé privée dans Supabase) |
 
 Désactiver toute exécution automatique : *Administration > Paramètres* ou `admin_settings.auto_execution_enabled = false`.
+
+## Tranzak — dépôts MonCash / NatCash (déployé le 26/12/2026)
+- Callback URL (webhook) : `https://gazmswhcixfxynamubqy.supabase.co/functions/v1/process-provider-webhook?provider=tranzak`
+- Return URL : `https://matias-png509.github.io/Trading-Robot-True/paiement-reussi.html`
+- Cancel URL (si le tableau de bord Tranzak propose ce champ) : `https://matias-png509.github.io/Trading-Robot-True/paiement-annule.html`
+- Domaine : `matias-png509.github.io`
+- [ ] Supabase > Edge Functions > Secrets : `TRANZAK_API_KEY` (tk_test_…) et `TRANZAK_WEBHOOK_SECRET` (whsec_…).
+      Optionnel : `TRANZAK_BASE_URL` si `https://tranzak.co` ne répond pas (la doc cite aussi `https://api.tranzak.co`).
+- Une redirection vers la page de retour ne confirme jamais un paiement : seul le webhook signé (ou la vérification API) le fait.
