@@ -110,6 +110,55 @@ const AUTO_STATUS = {
   skipped: 'Pas d\'exécution automatique pour ce type d\'opération', error: 'Échec de l\'exécution automatique : traitement manuel',
 };
 
+// Pages de retour de paiement (paiement-reussi.html / paiement-annule.html).
+// Les paramètres de l'URL (status=success|failed) sont envoyés par le navigateur : ils ne prouvent rien.
+// L'état affiché vient UNIQUEMENT de la base MKM, mise à jour par le webhook signé ou la vérification API.
+async function initPaymentReturn(page) {
+  const q = new URLSearchParams(location.search);
+  const reference = q.get('reference') || '';
+  // Tranzak n'a qu'une URL de retour : status=failed (abandon OU paiement pas encore confirmé) → page « annulé »
+  if (page === 'success' && q.get('status') === 'failed') { location.replace('paiement-annule.html' + location.search); return; }
+
+  const session = await initPublicPage();
+  const box = $('#pay-state');
+  const show = (cls, title, text, actions = '') => {
+    box.className = 'card pay-state ' + cls;
+    box.innerHTML = `<h1>${esc(title)}</h1><p class="muted">${text}</p>${reference ? `<p class="mono">${esc(reference)}</p>` : ''}<div class="actions">${actions}</div>`;
+  };
+  if (!session) {
+    return show('wait', 'Connectez-vous pour suivre votre paiement',
+      'Le statut de votre dépôt est enregistré dans votre espace MKM FINANCE.',
+      `<a class="btn" href="login.html">Se connecter</a>`);
+  }
+  if (!/^MKM-[0-9]{6}-[A-Z0-9]{6}$/.test(reference)) {
+    return show('wait', 'Opération introuvable', 'Retrouvez vos dépôts dans votre historique.', `<a class="btn" href="history.html">Mon historique</a>`);
+  }
+
+  let verified = false;
+  async function refresh() {
+    const { data: tx } = await sb.from('transactions').select('id, status, amount, currency').eq('reference', reference).maybeSingle();
+    if (!tx) return show('wait', 'Opération introuvable', 'Cette opération n\'appartient pas à votre compte.', `<a class="btn" href="history.html">Mon historique</a>`);
+    const detail = `<a class="btn" href="transaction.html?id=${tx.id}">Voir l'opération</a><a class="btn ghost" href="dashboard.html">Tableau de bord</a>`;
+    if (tx.status === 'COMPLETED') return show('ok', 'Paiement confirmé', `Votre dépôt de ${fmt(tx.amount, tx.currency)} est confirmé par le fournisseur.`, detail);
+    if (['FAILED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(tx.status)) {
+      return show('bad', 'Paiement non abouti', 'Aucun montant n\'a été validé pour cette opération. Vous pouvez recommencer un dépôt.',
+        `<a class="btn" href="new.html?type=deposit">Nouveau dépôt</a>${detail}`);
+    }
+    show('wait', page === 'success' ? 'Vérification de votre paiement…' : 'Paiement non finalisé',
+      page === 'success'
+        ? 'Nous attendons la confirmation du fournisseur. Cette page se met à jour automatiquement.'
+        : 'Le paiement a été abandonné ou n\'est pas encore confirmé (par exemple NatCash en cours). Le statut se met à jour automatiquement.',
+      detail);
+    // Une seule vérification serveur auprès du fournisseur (utile si aucun webhook n'arrive)
+    if (!verified) { verified = true; setTimeout(() => executeVerify(tx.id).then(refresh), 4000); }
+  }
+  async function executeVerify(id) {
+    try { await sb.functions.invoke('execute-transaction', { body: { transaction_id: id, action: 'verify' } }); } catch (e) { /* le webhook reste la référence */ }
+  }
+  await refresh();
+  watchTransactions(() => refresh());
+}
+
 // Lien temporaire (2 minutes) vers un fichier privé
 async function openProof(path) {
   const { data, error } = await sb.storage.from('proofs').createSignedUrl(path, 120);

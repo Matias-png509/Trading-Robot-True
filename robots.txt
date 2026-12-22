@@ -6,5 +6,7 @@ Disallow: /history.html
 Disallow: /transaction.html
 Disallow: /account.html
 Disallow: /admin.html
+Disallow: /paiement-reussi.html
+Disallow: /paiement-annule.html
 Disallow: /supabase/
 Disallow: /tools/

@@ -87,7 +87,7 @@
       tx = (await query(sb.from('transactions').select('*').eq('id', id)))[0];
       if (!tx) { $('main').innerHTML = '<div class="card empty">Opération introuvable.</div>'; return; }
       const [svc, logs, proofs, owner] = await Promise.all([
-        query(sb.from('services').select('name, category').eq('id', tx.service_id)),
+        query(sb.from('services').select('name, category, slug').eq('id', tx.service_id)),
         query(sb.from('transaction_logs').select('*').eq('transaction_id', id).order('created_at')),
         query(sb.from('transaction_proofs').select('*').eq('transaction_id', id).order('created_at')),
         ctx.isStaff ? query(sb.from('profiles').select('full_name, email, phone').eq('id', tx.user_id)) : [null],
@@ -136,8 +136,28 @@
 
       // Actions client
       const own = tx.user_id === ctx.profile.id;
-      $('#client-actions').innerHTML = own && tx.status === 'PENDING' ? '<button class="ghost" id="cancel">Annuler l\'opération</button>' : '';
+      const acts = [];
+      if (own && tx.status === 'PENDING') acts.push('<button class="ghost" id="cancel">Annuler l\'opération</button>');
+      // Paiement Tranzak en cours : reprendre le paiement, ou faire vérifier son statut par le serveur
+      if (tx.status === 'PROCESSING' && tx.payment_url && own && /^https:\/\//.test(tx.payment_url)) {
+        acts.push(`<a class="btn" href="${esc(tx.payment_url)}" rel="noopener">Payer maintenant</a>`);
+      }
+      if (tx.status === 'PROCESSING' && s?.slug === 'tranzak' && tx.provider_reference && (own || ctx.isStaff)) {
+        acts.push('<button class="ghost" id="verify-pay">Vérifier le paiement</button>');
+      }
+      $('#client-actions').innerHTML = acts.join('');
       if ($('#cancel')) $('#cancel').onclick = cancel;
+      if ($('#verify-pay')) $('#verify-pay').onclick = async e => {
+        e.target.disabled = true;
+        const { data, error } = await sb.functions.invoke('execute-transaction', { body: { transaction_id: id, action: 'verify' } });
+        const r = error ? null : data;
+        const msg = !r ? 'Vérification indisponible'
+          : r.result === 'pending' ? 'Paiement pas encore confirmé par le fournisseur'
+          : r.result === 'unsupported' ? 'Vérification non disponible pour ce service'
+          : r.result === 'not_configured' ? 'Fournisseur non configuré' : 'Statut mis à jour';
+        toast(msg, !r || r.result === 'error');
+        await load();
+      };
       $('#proof-upload').classList.toggle('hidden', !(own && ['PENDING', 'UNDER_REVIEW'].includes(tx.status)));
 
       // Actions Admin

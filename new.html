@@ -174,7 +174,10 @@
         idempotencyKey = crypto.randomUUID();
         // Exécution automatique immédiate (API du fournisseur ; sinon bascule en traitement manuel)
         btn.textContent = 'Exécution...';
-        await executeTransaction(res.id);
+        const run = await executeTransaction(res.id);
+        // Dépôt MonCash/NatCash : redirection vers la page de paiement Tranzak.
+        // Le retour sur le site ne confirme rien : seul le webhook signé valide le paiement.
+        if (run?.payment_url && /^https:\/\//.test(run.payment_url)) { location.href = run.payment_url; return; }
         location.href = `transaction.html?id=${res.id}&created=1`;
       } catch (err) {
         toast(err.message, true);

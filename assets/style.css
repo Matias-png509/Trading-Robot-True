@@ -317,3 +317,10 @@ body.landing { overflow-x: clip; }
   .account-hero { flex-direction: column; text-align: center; }
   .account-hero .meta { justify-content: center; }
 }
+
+/* Pages de retour de paiement */
+.pay-state { text-align: center; margin-top: 8vh; border-top: 3px solid var(--warn); }
+.pay-state.ok { border-top-color: var(--ok); }
+.pay-state.bad { border-top-color: var(--bad); }
+.pay-state h1 { font-size: 22px; }
+.pay-state .actions { justify-content: center; margin-top: 16px; }

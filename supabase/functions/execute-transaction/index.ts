@@ -6,20 +6,23 @@
 //  - l'id de la transaction est transmis au fournisseur comme clé d'idempotence ;
 //  - si l'API n'est pas configurée ou échoue, l'opération reste EN ATTENTE pour un traitement
 //    manuel : aucun paiement n'est jamais simulé.
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 type Tx = {
   id: string; reference: string; transaction_type: string; amount: string; currency: string; net_amount: string;
   target_currency: string | null; recipient_identifier: string | null; recipient_name: string | null;
   blockchain_network: string | null; blockchain_address: string | null; service_id: string;
+  user_id: string; payment_method_id: string | null; description: string | null;
+  status: string; provider_reference: string | null;
 };
 type Service = { slug: string; category: string; name: string };
 type Result =
-  | { outcome: "submitted"; providerReference: string; status?: "PROCESSING" | "COMPLETED" }
+  | { outcome: "submitted"; providerReference: string; status?: "PROCESSING" | "COMPLETED"; paymentUrl?: string }
   | { outcome: "not_configured"; reason: string }
   | { outcome: "skipped"; reason: string }
   | { outcome: "error"; error: string };
-type Adapter = { name: string; execute: (tx: Tx, svc: Service) => Promise<Result> };
+type Ctx = { db: SupabaseClient };
+type Adapter = { name: string; execute: (tx: Tx, svc: Service, ctx: Ctx) => Promise<Result> };
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const notConfigured = (name: string, vars: string[]): Result =>
@@ -89,7 +92,95 @@ const cryptoSigner: Adapter = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Tranzak (dépôts MonCash / NatCash) — d'après la documentation officielle :
+//   docs.tranzak.co/api/create-payment, /api/retrieve-payment, tranzak.co/ai (guide d'intégration).
+//   POST {base}/api/gateway/v1/payments   en-tête X-Api-Key: TRANZAK_API_KEY
+//   corps : amount, currency (HTG|USD), payment_method (moncash|natcash), customer_name, reference, ...
+//   réponse 201 (champs à la racine) : transaction_id, amount, currency, status, payment_url
+//   Pas de clé d'idempotence chez Tranzak : on vérifie d'abord GET /payments/reference/{reference}.
+//   Le paiement n'est JAMAIS confirmé ici : seulement par webhook signé ou vérification API.
+// ---------------------------------------------------------------------------
+function tranzakBaseUrl() {
+  // Deux bases dans la documentation (https://tranzak.co et https://api.tranzak.co) : configurable.
+  return (env("TRANZAK_BASE_URL") || "https://tranzak.co").replace(/\/$/, "");
+}
+async function tranzakFetch(path: string, init: RequestInit = {}) {
+  const res = await fetch(`${tranzakBaseUrl()}/api/gateway/v1${path}`, {
+    ...init,
+    headers: { "X-Api-Key": env("TRANZAK_API_KEY"), Accept: "application/json", "Content-Type": "application/json" },
+  });
+  return { res, body: await res.json().catch(() => ({})) as Record<string, any> };
+}
+
+const tranzakDeposit: Adapter = {
+  name: "Tranzak",
+  async execute(tx, _svc, { db }) {
+    if (!env("TRANZAK_API_KEY")) return notConfigured("Tranzak", ["TRANZAK_API_KEY"]);
+    if (!["HTG", "USD"].includes(tx.currency)) return { outcome: "error", error: "Tranzak n'accepte que HTG et USD" };
+
+    const { data: method } = await db.from("payment_methods").select("method_name").eq("id", tx.payment_method_id ?? "").maybeSingle();
+    const paymentMethod = String(method?.method_name ?? "").toLowerCase();
+    if (!["moncash", "natcash"].includes(paymentMethod)) return { outcome: "error", error: "Moyen de paiement MonCash ou NatCash requis" };
+
+    // Anti-doublon (pas d'idempotence côté Tranzak) : un paiement existe-t-il déjà pour cette référence ?
+    const existing = await tranzakFetch(`/payments/reference/${encodeURIComponent(tx.reference)}`);
+    if (existing.res.ok && existing.body?.data?.transaction_id) {
+      const st = existing.body.data.status;
+      if (st === "pending" || st === "processing" || st === "completed") {
+        // Le lien de paiement n'est pas renvoyé par la lecture : le client reprend depuis le détail de l'opération.
+        return { outcome: "submitted", providerReference: String(existing.body.data.transaction_id) };
+      }
+    }
+
+    const { data: profile } = await db.from("profiles").select("full_name, email, phone").eq("id", tx.user_id).single();
+    const { res, body } = await tranzakFetch("/payments", {
+      method: "POST",
+      body: JSON.stringify({
+        amount: Number(tx.amount),
+        currency: tx.currency,
+        payment_method: paymentMethod,
+        customer_name: profile?.full_name || profile?.email || "Client MKM",
+        customer_email: profile?.email || undefined,
+        customer_phone: profile?.phone || undefined,
+        reference: tx.reference,
+        description: `MKM FINANCE ${tx.reference}`,
+        metadata: { mkm_transaction_id: tx.id },
+      }),
+    });
+    if (res.status !== 201 || !body.transaction_id) {
+      return { outcome: "error", error: `Tranzak HTTP ${res.status} ${body.error ?? ""} ${body.message ?? ""}`.trim() };
+    }
+    const url = typeof body.payment_url === "string" && body.payment_url.startsWith("https://") ? body.payment_url : undefined;
+    return { outcome: "submitted", providerReference: String(body.transaction_id), paymentUrl: url };
+  },
+};
+
+// Vérification d'un paiement Tranzak auprès du fournisseur (rapprochement, ex. MonCash sandbox sans webhook).
+// POST /payments/{transaction_id}/verify → data.status (pending|processing|completed|failed).
+// Le résultat passe par record_provider_event avec la même clé que le webhook : jamais appliqué deux fois.
+async function verifyTranzak(tx: Tx, db: SupabaseClient) {
+  if (!env("TRANZAK_API_KEY")) return { result: "not_configured" };
+  if (!tx.provider_reference) return { result: "no_payment" };
+  const { res, body } = await tranzakFetch(`/payments/${encodeURIComponent(tx.provider_reference)}/verify`, { method: "POST" });
+  const st = body?.data?.status;
+  if (!res.ok || !st) return { result: "error", error: `Tranzak HTTP ${res.status}` };
+  if (st !== "completed" && st !== "failed") return { result: "pending", status: st };
+  const event = st === "completed" ? "payment.success" : "payment.failed";
+  const { data, error } = await db.rpc("record_provider_event", {
+    p_provider: "tranzak", p_event_id: `${tx.provider_reference}:${event}`, p_event_type: `${event} (vérification API)`,
+    p_signature_verified: true, p_payload: body, p_transaction_reference: tx.reference,
+    p_provider_reference: tx.provider_reference, p_status: st === "completed" ? "COMPLETED" : "FAILED",
+  });
+  if (error) return { result: "error", error: error.message };
+  return { result: data, status: st };
+}
+
 function pickAdapter(tx: Tx, svc: Service): Adapter | Result {
+  if (svc.slug === "tranzak") {
+    return tx.transaction_type === "deposit" ? tranzakDeposit
+      : { outcome: "skipped", reason: "Tranzak n'est utilisé que pour les dépôts" };
+  }
   if (tx.transaction_type === "deposit" && svc.category !== "crypto") {
     return { outcome: "skipped", reason: "Dépôt : crédité après réception des fonds (preuve ou notification du fournisseur)" };
   }
@@ -114,17 +205,32 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
 
   const authHeader = req.headers.get("Authorization") ?? "";
-  let id = "";
-  try { id = String((await req.json()).transaction_id ?? ""); } catch { /* corps invalide */ }
+  let id = "", action = "execute";
+  try {
+    const b = await req.json();
+    id = String(b.transaction_id ?? "");
+    action = String(b.action ?? "execute");
+  } catch { /* corps invalide */ }
   if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "transaction_id invalide" }, 400);
+  if (!["execute", "verify"].includes(action)) return json({ error: "Action invalide" }, 400);
 
   // 1. Accès : la lecture passe par RLS avec le jeton de l'utilisateur (propriétaire ou Admin)
   const asUser = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), { global: { headers: { Authorization: authHeader } } });
   const { data: visible } = await asUser.from("transactions").select("id").eq("id", id).maybeSingle();
   if (!visible) return json({ error: "Accès refusé" }, 403);
 
-  // 2. Verrou (service_role, jamais exposé au navigateur)
   const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
+
+  // Vérification d'un paiement déjà créé chez le fournisseur (aucun nouveau paiement)
+  if (action === "verify") {
+    const { data: t } = await admin.from("transactions").select("*").eq("id", id).single();
+    const { data: s } = await admin.from("services").select("slug").eq("id", (t as Tx).service_id).single();
+    if (s?.slug !== "tranzak") return json({ result: "unsupported" });
+    if (!["PENDING", "UNDER_REVIEW", "PROCESSING"].includes((t as Tx).status)) return json({ result: "final", status: (t as Tx).status });
+    return json(await verifyTranzak(t as Tx, admin));
+  }
+
+  // 2. Verrou (service_role, jamais exposé au navigateur)
   const { data: claimed, error: claimErr } = await admin.rpc("claim_auto_execution", { p_id: id });
   if (claimErr) { console.error(claimErr.message); return json({ error: "Erreur interne" }, 500); }
   if (!claimed) return json({ result: "nothing_to_do" });
@@ -136,7 +242,7 @@ Deno.serve(async (req) => {
   let provider = "MKM";
   if ("execute" in picked) {
     provider = picked.name;
-    try { result = await picked.execute(tx, svc as Service); }
+    try { result = await picked.execute(tx, svc as Service, { db: admin }); }
     catch (e) { result = { outcome: "error", error: e instanceof Error ? e.message : String(e) }; }
   } else {
     result = picked;
@@ -148,7 +254,9 @@ Deno.serve(async (req) => {
     p_provider_reference: result.outcome === "submitted" ? result.providerReference : null,
     p_status: result.outcome === "submitted" ? (result.status ?? null) : null,
     p_error: result.outcome === "error" ? result.error : "reason" in result ? result.reason : null,
+    p_payment_url: result.outcome === "submitted" ? (result.paymentUrl ?? null) : null,
   });
   if (recErr) { console.error(recErr.message); return json({ error: "Erreur interne" }, 500); }
-  return json({ result: result.outcome, provider });
+  // payment_url : le site y redirige le client (paiement MonCash/NatCash). Ce n'est PAS une confirmation.
+  return json({ result: result.outcome, provider, payment_url: result.outcome === "submitted" ? (result.paymentUrl ?? null) : null });
 });
