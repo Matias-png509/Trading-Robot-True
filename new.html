@@ -192,6 +192,8 @@
         // Le retour sur le site ne confirme rien : seul le webhook signé valide le paiement.
         if (run?.result === 'submitted' || run?.result === 'nothing_to_do') {   // nothing_to_do : déjà prise en charge
           if (run.payment_url && /^https:\/\//.test(run.payment_url)) { location.href = run.payment_url; return; }
+          // Mode Test MonCash : pas de vraie page MonCash ; la page de retour fait vérifier le paiement par Tranzak
+          if (run.simulated) { location.href = `paiement-reussi.html?reference=${encodeURIComponent(res.reference)}&mode=test`; return; }
           location.href = `transaction.html?id=${res.id}&created=1`; return;
         }
         const detail = `<a class="btn ghost sm" href="transaction.html?id=${res.id}">Voir l'opération ${esc(res.reference)}</a>`;

@@ -157,7 +157,9 @@ async function initPaymentReturn(page) {
     }
     show('wait', page === 'success' ? 'Vérification de votre paiement…' : 'Paiement non finalisé',
       page === 'success'
-        ? 'Nous attendons la confirmation du fournisseur. Cette page se met à jour automatiquement.'
+        ? (q.get('mode') === 'test'
+            ? 'Mode test : MonCash Sandbox n\'a pas de page de paiement. Le paiement simulé est vérifié auprès de Tranzak ; cette page se met à jour automatiquement.'
+            : 'Nous attendons la confirmation du fournisseur. Cette page se met à jour automatiquement.')
         : 'Le paiement a été abandonné ou n\'est pas encore confirmé. S\'il n\'est pas effectué dans les 30 minutes, l\'opération sera annulée et vous devrez la recommencer. Aucun montant n\'est débité sans paiement.',
       detail);
     // Une seule vérification serveur auprès du fournisseur (utile si aucun webhook n'arrive)

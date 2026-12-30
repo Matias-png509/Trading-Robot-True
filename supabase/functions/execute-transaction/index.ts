@@ -18,7 +18,7 @@ type Tx = {
 };
 type Service = { slug: string; category: string; name: string };
 type Result =
-  | { outcome: "submitted"; providerReference: string; status?: "PROCESSING" | "COMPLETED"; paymentUrl?: string }
+  | { outcome: "submitted"; providerReference: string; status?: "PROCESSING" | "COMPLETED"; paymentUrl?: string; simulated?: boolean }
   | { outcome: "not_configured"; reason: string }
   | { outcome: "skipped"; reason: string }
   | { outcome: "error"; error: string };
@@ -152,8 +152,13 @@ const tranzakDeposit: Adapter = {
     if (res.status !== 201 || !body.transaction_id) {
       return { outcome: "error", error: `Tranzak HTTP ${res.status} ${body.error ?? ""} ${body.message ?? ""}`.trim() };
     }
-    const url = typeof body.payment_url === "string" && body.payment_url.startsWith("https://") ? body.payment_url : undefined;
-    return { outcome: "submitted", providerReference: String(body.transaction_id), paymentUrl: url };
+    // Mode Test Tranzak + MonCash (documentation, section 9 « Sandbox ») : réponse test_mode/simulated, et le
+    // payment_url est un lien MonCash sandbox « qui ne fait rien » (MonCash affiche « Erreur système »).
+    // On n'y envoie donc pas le client : le paiement simulé se confirme par POST /payments/{id}/verify
+    // (page de retour MKM ou bouton « Vérifier le paiement »). En mode réel, le vrai lien MonCash est utilisé.
+    const simulated = body.test_mode === true && body.simulated === true && paymentMethod === "moncash";
+    const url = !simulated && typeof body.payment_url === "string" && body.payment_url.startsWith("https://") ? body.payment_url : undefined;
+    return { outcome: "submitted", providerReference: String(body.transaction_id), paymentUrl: url, simulated };
   },
 };
 
@@ -279,5 +284,9 @@ Deno.serve(async (req) => {
   });
   if (recErr) { console.error(recErr.message); return json({ error: "Erreur interne" }, 500); }
   // payment_url : le site y redirige le client (paiement MonCash/NatCash). Ce n'est PAS une confirmation.
-  return json({ result: result.outcome, provider, payment_url: result.outcome === "submitted" ? (result.paymentUrl ?? null) : null });
+  return json({
+    result: result.outcome, provider,
+    payment_url: result.outcome === "submitted" ? (result.paymentUrl ?? null) : null,
+    simulated: result.outcome === "submitted" && result.simulated === true,   // mode Test MonCash : aucune page de paiement réelle
+  });
 });
