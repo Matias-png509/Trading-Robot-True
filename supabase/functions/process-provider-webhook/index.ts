@@ -31,6 +31,7 @@ type Normalized = {
   providerReference: string | null;
   payload: unknown;
   rejection?: string; // si présent : enregistré en erreur, sans effet sur la transaction
+  retry?: string;     // si présent : problème passager, rien n'est enregistré, réponse 503 pour que le fournisseur relance
 };
 type Provider = {
   badSignatureStatus: number;
@@ -97,6 +98,12 @@ const tranzak: Provider = {
       transactionReference: data.reference ? String(data.reference) : null, providerReference: tid,
     };
 
+    // Déjà traité (webhook ou bouton « Vérifier le paiement », même clé) : doublon, sans autre contrôle.
+    // record_provider_event le reconnaîtra par la contrainte d'unicité et répondra "duplicate".
+    const { data: seen } = await db.from("provider_events").select("id")
+      .eq("provider", "tranzak").eq("provider_event_id", base.eventId).maybeSingle();
+    if (seen) return base;
+
     if (type === "payment.refunded") return base; // enregistré, aucun statut MKM « remboursé » dans le MVP
     if (type !== "payment.success" && type !== "payment.failed") return { ...base, rejection: `Événement inconnu : ${type}` };
 
@@ -114,12 +121,23 @@ const tranzak: Provider = {
 
     // payment.success : double contrôle par lecture du paiement chez Tranzak (recommandé par la documentation)
     if (env("TRANZAK_API_KEY")) {
-      const res = await fetch(`${tranzakBaseUrl()}/api/gateway/v1/payments/${encodeURIComponent(tid)}`, {
-        headers: { "X-Api-Key": env("TRANZAK_API_KEY"), Accept: "application/json" },
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${tranzakBaseUrl()}/api/gateway/v1/payments/${encodeURIComponent(tid)}`, {
+          headers: { "X-Api-Key": env("TRANZAK_API_KEY"), Accept: "application/json" },
+        });
+      } catch (e) {
+        return { ...base, retry: `API Tranzak injoignable : ${(e as Error).message}` };
+      }
+      if (res.status >= 500 || res.status === 429) return { ...base, retry: `API Tranzak indisponible (HTTP ${res.status})` };
       const body = await res.json().catch(() => ({}));
-      if (!res.ok || body?.data?.status !== "completed") {
-        return { ...base, rejection: `Paiement non confirmé par l'API Tranzak (HTTP ${res.status}, statut ${body?.data?.status ?? "inconnu"})` };
+      const apiStatus = body?.data?.status;
+      // Paiement pas encore « completed » côté API : on fait relancer plutôt que de rejeter définitivement
+      if (res.ok && (apiStatus === "pending" || apiStatus === "processing")) {
+        return { ...base, retry: `Paiement encore « ${apiStatus} » côté API Tranzak` };
+      }
+      if (!res.ok || apiStatus !== "completed") {
+        return { ...base, rejection: `Paiement non confirmé par l'API Tranzak (HTTP ${res.status}, statut ${apiStatus ?? "inconnu"})` };
       }
     }
     return { ...base, status: "COMPLETED" };
@@ -152,10 +170,17 @@ Deno.serve(async (req) => {
   const n = await provider.parse(event, db);
   if ("error" in n) return json({ error: n.error }, 400);
 
+  if (n.retry) {
+    // Problème passager : rien n'est enregistré, le fournisseur relancera (et le bouton « Vérifier » reste utilisable)
+    console.warn(`${name} ${n.eventId} : ${n.retry}`);
+    return json({ result: "retry", error: n.retry }, 503);
+  }
+
   if (n.rejection) {
-    // Signature valide mais contenu incohérent : conservé pour l'Admin, aucun effet sur la transaction
+    // Signature valide mais contenu incohérent : conservé pour l'Admin, aucun effet sur la transaction.
+    // Identifiant à part : un rejet ne doit jamais bloquer la vraie confirmation qui arriverait ensuite.
     const { error } = await db.from("provider_events").insert({
-      provider: name, provider_event_id: n.eventId, event_type: n.eventType, signature_verified: true,
+      provider: name, provider_event_id: `${n.eventId}:rejet:${crypto.randomUUID()}`, event_type: n.eventType, signature_verified: true,
       processing_status: "error", error: n.rejection, payload: n.payload, payload_reference: n.providerReference,
       processed_at: new Date().toISOString(),
     });
