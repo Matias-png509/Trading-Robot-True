@@ -4,8 +4,9 @@
 //  - l'utilisateur doit être le propriétaire de l'opération ou un Admin (vérifié via RLS) ;
 //  - un verrou en base (claim_auto_execution) empêche toute double exécution ;
 //  - l'id de la transaction est transmis au fournisseur comme clé d'idempotence ;
-//  - si l'API n'est pas configurée ou échoue, l'opération reste EN ATTENTE pour un traitement
-//    manuel : aucun paiement n'est jamais simulé.
+//  - si l'API n'est pas configurée ou échoue, l'opération passe en ÉCHEC avec un message clair
+//    (aucun traitement manuel) : le client la recommence. Aucun paiement n'est jamais simulé.
+//  - action "capabilities" : liste des services réellement exécutables (le site masque les autres).
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 type Tx = {
@@ -211,8 +212,28 @@ Deno.serve(async (req) => {
     id = String(b.transaction_id ?? "");
     action = String(b.action ?? "execute");
   } catch { /* corps invalide */ }
+  if (!["execute", "verify", "capabilities"].includes(action)) return json({ error: "Action invalide" }, 400);
+
+  // Services réellement exécutables automatiquement (aucune donnée sensible : juste des identifiants)
+  if (action === "capabilities") {
+    const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
+    const { data: setting } = await admin.from("admin_settings").select("setting_value")
+      .eq("setting_key", "auto_execution_enabled").maybeSingle();
+    if (setting && setting.setting_value === false) return json({ services: [] });
+    const { data: list } = await admin.from("services")
+      .select("id, slug, category, supported_operations, processing_mode").eq("is_active", true);
+    const services = (list ?? []).filter((s) => s.processing_mode !== "manual").map((s) => {
+      const ops = (s.supported_operations ?? []) as string[];
+      let usable: string[] = [];
+      if (s.slug === "tranzak" && env("TRANZAK_API_KEY")) usable = ops.filter((o) => o === "deposit");
+      else if (s.category === "crypto" && env("CRYPTO_SIGNER_URL") && env("CRYPTO_SIGNER_TOKEN")) usable = ops.filter((o) => o === "withdrawal");
+      // Wise, Meru, brokers : à ajouter ici quand leur intégration sera réellement codée
+      return { id: s.id, operations: usable };
+    }).filter((s) => s.operations.length);
+    return json({ services });
+  }
+
   if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "transaction_id invalide" }, 400);
-  if (!["execute", "verify"].includes(action)) return json({ error: "Action invalide" }, 400);
 
   // 1. Accès : la lecture passe par RLS avec le jeton de l'utilisateur (propriétaire ou Admin)
   const asUser = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), { global: { headers: { Authorization: authHeader } } });

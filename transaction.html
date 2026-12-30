@@ -15,6 +15,7 @@
       <div class="actions" id="client-actions"></div>
     </div>
     <div id="created" class="notice hidden">Votre opération a été enregistrée et envoyée à l'exécution automatique. Suivez son statut ici en temps réel.</div>
+    <div id="failed-box" class="notice bad hidden" role="alert"></div>
 
     <section class="card">
       <div class="steps" id="steps"></div>
@@ -63,6 +64,11 @@
       'proof.confirmation': 'Preuve de confirmation ajoutée', 'deadline.near': 'Échéance proche', 'deadline.overdue': 'Délai de 12 h dépassé',
       'auto.start': 'Exécution automatique lancée', 'auto.submitted': 'Exécutée automatiquement', 'auto.completed': 'Confirmée par le fournisseur',
       'auto.not_configured': 'API non configurée', 'auto.skipped': 'Pas d\'exécution automatique', 'auto.error': 'Échec de l\'exécution automatique',
+      'auto.failed': 'Échec de l\'exécution automatique', 'auto.expired': 'Annulée automatiquement (délai dépassé)',
+    };
+    const FAIL_TITLES = {
+      FAILED: 'Cette opération a échoué', EXPIRED: 'Cette opération a expiré',
+      REJECTED: 'Cette opération a été refusée', CANCELLED: 'Cette opération a été annulée',
     };
     const NEXT = {   // actions Admin possibles selon le statut (vérifiées aussi côté serveur)
       PENDING: [['UNDER_REVIEW', 'Mettre en vérification', 'ghost'], ['PROCESSING', 'Mettre en traitement', ''], ['REJECTED', 'Refuser', 'danger'], ['EXPIRED', 'Expirer', 'ghost']],
@@ -136,6 +142,17 @@
 
       // Actions client
       const own = tx.user_id === ctx.profile.id;
+
+      // Échec : message clair + l'opération doit être refaite par le client
+      const failed = FAILED_STATUSES.includes(tx.status);
+      $('#failed-box').classList.toggle('hidden', !failed);
+      if (failed) {
+        $('#created').classList.add('hidden');
+        const reason = tx.rejection_reason
+          || (tx.status === 'CANCELLED' ? 'Aucun montant n\'a été débité.' : 'Aucun montant n\'a été débité. Veuillez recommencer l\'opération.');
+        $('#failed-box').innerHTML = `<b>${esc(FAIL_TITLES[tx.status])}</b><div style="margin-top:4px">${esc(reason)}</div>`
+          + (own ? `<div class="actions" style="margin-top:10px"><a class="btn sm" href="${redoUrl(tx)}">Recommencer l'opération</a></div>` : '');
+      }
       const acts = [];
       if (own && tx.status === 'PENDING') acts.push('<button class="ghost" id="cancel">Annuler l\'opération</button>');
       // Paiement Tranzak en cours : reprendre le paiement, ou faire vérifier son statut par le serveur

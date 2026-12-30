@@ -94,7 +94,8 @@ async function uploadProof(userId, transactionId, file, kind = 'payment') {
   await rpc('add_transaction_proof', { p_transaction_id: transactionId, p_storage_path: path, p_file_type: file.type, p_kind: kind });
 }
 // Lance l'exécution automatique d'une opération (Edge Function execute-transaction).
-// Ne lève jamais d'erreur : en cas d'échec, l'opération reste en attente pour un traitement manuel.
+// Ne lève jamais d'erreur. En cas d'échec, le serveur passe l'opération en ÉCHEC (aucun traitement manuel) :
+// le client voit le motif et recommence l'opération.
 async function executeTransaction(id) {
   try {
     const { data, error } = await sb.functions.invoke('execute-transaction', { body: { transaction_id: id } });
@@ -105,10 +106,19 @@ async function executeTransaction(id) {
     return null;
   }
 }
+// Services réellement exécutables automatiquement : { service_id: [opérations] }. Les autres sont masqués.
+async function getCapabilities() {
+  const { data, error } = await sb.functions.invoke('execute-transaction', { body: { action: 'capabilities' } });
+  if (error || !Array.isArray(data?.services)) throw new Error('Impossible de charger les services disponibles. Vérifiez votre connexion et rechargez la page.');
+  return Object.fromEntries(data.services.map(s => [s.id, s.operations]));
+}
 const AUTO_STATUS = {
-  processing: 'Exécution en cours…', submitted: 'Exécutée automatiquement', not_configured: 'API non configurée : traitement manuel',
-  skipped: 'Pas d\'exécution automatique pour ce type d\'opération', error: 'Échec de l\'exécution automatique : traitement manuel',
+  processing: 'Exécution en cours…', submitted: 'Exécutée automatiquement', not_configured: 'Service indisponible : opération annulée',
+  skipped: 'Service indisponible : opération annulée', error: 'Échec du lancement : opération annulée',
 };
+const FAILED_STATUSES = ['FAILED', 'REJECTED', 'CANCELLED', 'EXPIRED'];
+// Lien « Recommencer » : même type et même service, formulaire à remplir de nouveau
+const redoUrl = tx => `new.html?type=${encodeURIComponent(tx.transaction_type || '')}&service=${encodeURIComponent(tx.service_id || '')}`;
 
 // Pages de retour de paiement (paiement-reussi.html / paiement-annule.html).
 // Les paramètres de l'URL (status=success|failed) sont envoyés par le navigateur : ils ne prouvent rien.
@@ -136,18 +146,19 @@ async function initPaymentReturn(page) {
 
   let verified = false;
   async function refresh() {
-    const { data: tx } = await sb.from('transactions').select('id, status, amount, currency').eq('reference', reference).maybeSingle();
+    const { data: tx } = await sb.from('transactions').select('id, status, amount, currency, rejection_reason, transaction_type, service_id').eq('reference', reference).maybeSingle();
     if (!tx) return show('wait', 'Opération introuvable', 'Cette opération n\'appartient pas à votre compte.', `<a class="btn" href="history.html">Mon historique</a>`);
     const detail = `<a class="btn" href="transaction.html?id=${tx.id}">Voir l'opération</a><a class="btn ghost" href="dashboard.html">Tableau de bord</a>`;
     if (tx.status === 'COMPLETED') return show('ok', 'Paiement confirmé', `Votre dépôt de ${fmt(tx.amount, tx.currency)} est confirmé par le fournisseur.`, detail);
-    if (['FAILED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(tx.status)) {
-      return show('bad', 'Paiement non abouti', 'Aucun montant n\'a été validé pour cette opération. Vous pouvez recommencer un dépôt.',
-        `<a class="btn" href="new.html?type=deposit">Nouveau dépôt</a>${detail}`);
+    if (FAILED_STATUSES.includes(tx.status)) {
+      return show('bad', 'Le paiement a échoué',
+        esc(tx.rejection_reason || 'Aucun montant n\'a été débité. Veuillez recommencer l\'opération.'),
+        `<a class="btn" href="${redoUrl(tx)}">Recommencer le dépôt</a>${detail}`);
     }
     show('wait', page === 'success' ? 'Vérification de votre paiement…' : 'Paiement non finalisé',
       page === 'success'
         ? 'Nous attendons la confirmation du fournisseur. Cette page se met à jour automatiquement.'
-        : 'Le paiement a été abandonné ou n\'est pas encore confirmé (par exemple NatCash en cours). Le statut se met à jour automatiquement.',
+        : 'Le paiement a été abandonné ou n\'est pas encore confirmé. S\'il n\'est pas effectué dans les 30 minutes, l\'opération sera annulée et vous devrez la recommencer. Aucun montant n\'est débité sans paiement.',
       detail);
     // Une seule vérification serveur auprès du fournisseur (utile si aucun webhook n'arrive)
     if (!verified) { verified = true; setTimeout(() => executeVerify(tx.id).then(refresh), 4000); }
