@@ -413,3 +413,22 @@ function addPasswordToggles(root = document) {
   });
 }
 addPasswordToggles();
+
+// Mobile : chaque cellule de tableau reçoit l'intitulé de sa colonne (data-label),
+// pour que le CSS affiche les lignes sous forme de cartes sur petit écran.
+function labelTables(root = document) {
+  $$('table', root).forEach(table => {
+    const heads = $$('thead th', table).map(th => th.textContent.trim());
+    if (!heads.length) return;
+    $$('tbody tr', table).forEach(tr => {
+      [...tr.children].forEach((td, i) => {
+        if (td.colSpan > 1) { td.classList.add('full'); return; }
+        if (heads[i] && td.dataset.label !== heads[i]) td.dataset.label = heads[i];
+      });
+    });
+  });
+}
+labelTables();
+new MutationObserver(muts => {
+  if (muts.some(m => m.target.closest && m.target.closest('tbody'))) labelTables();
+}).observe(document.body, { childList: true, subtree: true });
